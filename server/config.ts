@@ -6,6 +6,11 @@ export interface Config {
   port: number
   /** The external URL without a trailing slash. The OIDC redirect URI and cookie flags come from it. */
   publicUrl: string
+  /**
+   * A second external URL that serves the MCP endpoint, OAuth metadata and token endpoints, e.g. a
+   * host name open to an MCP client's servers. Equals publicUrl when unset.
+   */
+  mcpUrl: string
   databaseUrl: string | undefined
   dev: boolean
   oidc: {
@@ -33,9 +38,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         allowedGroup: env.OIDC_ALLOWED_GROUP?.trim() ?? '',
       }
     : null
+  const mcpUrl = (env.MCP_PUBLIC_URL?.trim() || publicUrl).replace(/\/+$/, '')
   return {
     port,
     publicUrl,
+    mcpUrl,
     databaseUrl: env.DATABASE_URL,
     dev: env.NODE_ENV === 'development',
     oidc,
@@ -65,4 +72,15 @@ export function originAllowed(config: Config, origin: string | undefined): boole
     }
   }
   return false
+}
+
+/**
+ * The configured external URL whose host the request was sent to, or publicUrl. Only the two
+ * configured URLs can come out, so a forged Host header cannot put another host into metadata.
+ */
+export function baseUrlFor(config: Config, host: string | undefined): string {
+  for (const u of [config.mcpUrl, config.publicUrl]) {
+    if (host && new URL(u).host === host.toLowerCase()) return u
+  }
+  return config.publicUrl
 }

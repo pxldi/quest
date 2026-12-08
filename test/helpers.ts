@@ -13,7 +13,7 @@ export interface TestServer {
 }
 
 /** A fresh schema and a server on a free port. Each test file gets its own. */
-export async function startServer(overrides: Partial<Config> = {}): Promise<TestServer> {
+export async function startServer(overrides: Partial<Config> = {}, opts: { mcpHost?: string } = {}): Promise<TestServer> {
   const reset = new pg.Client({ connectionString: TEST_DB })
   await reset.connect()
   await reset.query('drop schema public cascade; create schema public')
@@ -27,6 +27,8 @@ export async function startServer(overrides: Partial<Config> = {}): Promise<Test
   const port = (app.server.address() as { port: number }).port
   const base = `http://127.0.0.1:${port}`
   if (!overrides.publicUrl) config.publicUrl = base
+  // A second host name for the MCP side: localhost reaches the same server as 127.0.0.1.
+  config.mcpUrl = opts.mcpHost ? `http://${opts.mcpHost}:${port}` : (overrides.mcpUrl ?? config.publicUrl)
   return { app, base, config, close: () => app.close() }
 }
 

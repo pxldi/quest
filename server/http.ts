@@ -40,6 +40,8 @@ export interface Request {
   url: URL
   params: Record<string, string>
   raw: IncomingMessage
+  /** A body that is already parsed: set when the MCP endpoint calls a route in-process. */
+  json?: unknown
 }
 
 export type Handler<C> = (req: Request, ctx: C) => Promise<Reply> | Reply

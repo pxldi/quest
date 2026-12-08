@@ -26,6 +26,7 @@ export type Route =
   | { name: 'card'; key: string }
   | { name: 'settings' }
   | { name: 'connect' }
+  | { name: 'consent' }
 
 export function match(path: string, query: URLSearchParams): Route {
   const board = /^\/p\/([A-Z][A-Z0-9]{1,9})\/b\/(\d+)\/?$/.exec(path)
@@ -34,6 +35,7 @@ export function match(path: string, query: URLSearchParams): Route {
   if (card) return { name: 'card', key: card[1] }
   if (path === '/settings') return { name: 'settings' }
   if (path === '/connect') return { name: 'connect' }
+  if (path === '/oauth/consent') return { name: 'consent' }
   return { name: 'home' }
 }
 

@@ -31,8 +31,8 @@ export function toPerson(u: UserRow): Person {
   return { id: u.id, username: u.username, name: u.name, email: u.email, avatarUrl: u.avatar_url }
 }
 
-const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
-const random = (bytes: number) => randomBytes(bytes).toString('base64url')
+export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
+export const random = (bytes: number) => randomBytes(bytes).toString('base64url')
 
 // --- sessions ---------------------------------------------------------------------------------
 
@@ -86,12 +86,32 @@ export async function revokeToken(db: Db, userId: number, id: number): Promise<v
 
 // --- authenticate a request ----------------------------------------------------------------------
 
-/** The caller from the Bearer token or the session cookie, or null. */
-export async function authenticate(db: Db, req: IncomingMessage): Promise<Auth | null> {
+/** OAuth access tokens start with this; personal tokens with `sn_`. */
+export const ACCESS_PREFIX = 'sna_'
+
+/**
+ * The caller from the Bearer token (a personal token or an OAuth access token) or the session
+ * cookie, or null. `bearerOnly` ignores the cookie, for endpoints that other sites' scripts must
+ * not reach with the person's browser session.
+ */
+export async function authenticate(db: Db, req: IncomingMessage, opts: { bearerOnly?: boolean } = {}): Promise<Auth | null> {
   const header = req.headers.authorization
   if (header) {
     const m = /^Bearer\s+(\S+)$/i.exec(header)
     if (!m) return null
+    if (m[1].startsWith(ACCESS_PREFIX)) {
+      const { rows } = await db.query<UserRow & { grant_id: number; grant_name: string; stale: boolean }>(
+        `select u.*, g.id as grant_id, g.name as grant_name,
+                (g.last_used_at is null or g.last_used_at < now() - interval '1 minute') as stale
+           from oauth_grants g join users u on u.id = g.user_id
+          where g.access_hash = $1 and g.access_expires_at > now()`,
+        [sha256(m[1])],
+      )
+      const row = rows[0]
+      if (!row) return null
+      if (row.stale) await db.query('update oauth_grants set last_used_at = now() where id = $1', [row.grant_id])
+      return { user: row, via: row.grant_name, kind: 'token' }
+    }
     const { rows } = await db.query<UserRow & { token_id: number; token_name: string; stale: boolean }>(
       `select u.*, t.id as token_id, t.name as token_name,
               (t.last_used_at is null or t.last_used_at < now() - interval '1 minute') as stale
@@ -104,6 +124,7 @@ export async function authenticate(db: Db, req: IncomingMessage): Promise<Auth |
     if (row.stale) await db.query('update api_tokens set last_used_at = now() where id = $1', [row.token_id])
     return { user: row, via: row.token_name, kind: 'token' }
   }
+  if (opts.bearerOnly) return null
   const sid = parseCookies(req.headers.cookie)[SESSION_COOKIE]
   if (!sid) return null
   const { rows } = await db.query<UserRow & { renew: boolean }>(

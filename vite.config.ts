@@ -17,6 +17,10 @@ export default defineConfig({
       '/api': { target: api, ws: true },
       '/auth': { target: api },
       '/healthz': { target: api },
+      '/mcp': { target: api },
+      '/.well-known': { target: api },
+      // /oauth/consent is a page of this app; the rest of /oauth/ is the server's.
+      '^/oauth/(authorize|token|register|revoke)': { target: api },
     },
   },
 })
