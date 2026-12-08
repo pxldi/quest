@@ -4,7 +4,8 @@
 //
 // Conventions
 // - Base path `/api/v1`. JSON in and out. Timestamps are ISO 8601 strings in UTC.
-// - Auth: the browser's session cookie, or `Authorization: Bearer <token>` with a personal token.
+// - Auth: the browser's session cookie, or `Authorization: Bearer <token>` with a personal token or an
+//   OAuth access token (see openapi.yaml for the OAuth flow and the MCP endpoint).
 // - Every write is recorded as an event with `actor` (the person) and `via` (the token's name, or
 //   null when the person acted in the web UI).
 // - Errors are `ApiError` with a matching HTTP status.
@@ -75,6 +76,43 @@ export interface CreatedToken extends ApiToken {
 /** POST /tokens (browser session only: a token cannot mint tokens). */
 export interface CreateTokenRequest {
   name: string
+}
+
+/**
+ * An app connected through OAuth (an MCP client such as claude.ai, or a desktop app). Its access
+ * and refresh tokens act as the person, with `via` set to `name`. DELETE revokes both.
+ */
+export interface Connection {
+  id: number
+  /** Shown as `via` on everything the app does. */
+  name: string
+  /** The name the app registered with. */
+  clientName: string
+  /** Where the app receives its codes, e.g. `https://app.example.com/callback`. */
+  redirectHost: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** GET /oauth/requests/:id: what the consent page shows before the person approves. */
+export interface AuthorizationRequest {
+  id: string
+  clientName: string
+  redirectUri: string
+  /** The name the connection gets unless the person changes it. */
+  suggestedName: string
+}
+
+/** POST /oauth/requests/:id */
+export interface AuthorizationDecision {
+  approve: boolean
+  /** The connection's name (`via`). Defaults to `suggestedName`. */
+  name?: string
+}
+
+/** Where the browser goes next: the app's redirect URI with a code, or with an error. */
+export interface AuthorizationResult {
+  redirect: string
 }
 
 // ---------------------------------------------------------------------------------------------

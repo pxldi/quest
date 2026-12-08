@@ -6,6 +6,8 @@ import { createPool, type Db } from './db.ts'
 import { Bus } from './events.ts'
 import { asObject, forbidden, HttpError, notFound, readJson, send, sendError, str, type Reply } from './http.ts'
 import { liveServer } from './live.ts'
+import { handleMcp } from './mcp.ts'
+import { handleOAuth } from './oauth.ts'
 import { apiRoutes, type Deps } from './routes.ts'
 import { serveStatic } from './static.ts'
 
@@ -80,6 +82,14 @@ export function createApp(config: Config, db: Db = createPool(config.databaseUrl
       }
       if (url.pathname === API_BASE || url.pathname.startsWith(`${API_BASE}/`)) return send(res, await handleApi(req, url))
       if (url.pathname.startsWith('/auth/')) return send(res, await handleAuth(req, url))
+      if (url.pathname === '/mcp' || url.pathname === '/mcp/') return send(res, await handleMcp(deps, api, req))
+      if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/')) {
+        const reply = await handleOAuth(db, config, req, url)
+        if (reply) return send(res, reply)
+        // A client probing for other metadata must get a 404, not the web UI's index.html.
+        if (url.pathname.startsWith('/.well-known/')) throw notFound()
+        // /oauth/consent is a page of the web UI.
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw notFound()
       return await serveStatic(config.webDir, url.pathname, res)
     } catch (err) {

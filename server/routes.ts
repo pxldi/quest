@@ -19,6 +19,7 @@ import {
 import { createToken, listTokens, revokeToken, toPerson, type Auth, type UserRow } from './auth.ts'
 import type { Config } from './config.ts'
 import { withTx, type Db } from './db.ts'
+import { decideAuthorizationRequest, getAuthorizationRequest, listConnections, revokeConnection } from './oauth.ts'
 import { emit, lastEventId, listEvents, listNotifications, unreadCount, type Bus } from './events.ts'
 import { filePath, imageSize, MAX_UPLOAD, removeFile, sniffImage, storeFile } from './files.ts'
 import {
@@ -84,7 +85,7 @@ export interface Ctx extends Deps {
 
 type After = (cb: () => void) => void
 
-const body = async (req: { raw: import('node:http').IncomingMessage }) => asObject(await readJson(req.raw))
+const body = async (req: { raw: import('node:http').IncomingMessage; json?: unknown }) => asObject(req.json !== undefined ? req.json : await readJson(req.raw))
 
 /** Card writes on one board run one at a time, so positions never interleave. */
 const lockBoard = (tx: Q, boardId: number) => tx.query('select pg_advisory_xact_lock(7243100, $1)', [boardId])
@@ -165,6 +166,24 @@ export function apiRoutes(): Router<Ctx> {
   r.delete('/tokens/:id', async (req, { db, auth }) => {
     await revokeToken(db, auth.user.id, pathInt(req.params.id, 'token'))
     return {}
+  })
+
+  // --- OAuth: consent page and connected apps ------------------------------------------------
+
+  r.get('/connections', async (_req, { db, auth }) => ({ body: await listConnections(db, auth.user.id) }))
+
+  r.delete('/connections/:id', async (req, { db, auth }) => {
+    await revokeConnection(db, auth.user.id, pathInt(req.params.id, 'connection'))
+    return {}
+  })
+
+  r.get('/oauth/requests/:id', async (req, { db, auth }) => ({ body: await getAuthorizationRequest(db, auth, req.params.id) }))
+
+  r.post('/oauth/requests/:id', async (req, { db, auth }) => {
+    const b = await body(req)
+    if (typeof b.approve !== 'boolean') throw badRequest('approve must be a boolean')
+    const name = str(b, 'name', { max: 100 })
+    return { body: await decideAuthorizationRequest(db, auth, req.params.id, b.approve, name) }
   })
 
   // --- projects -------------------------------------------------------------------------------
