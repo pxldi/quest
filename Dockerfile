@@ -18,6 +18,8 @@ COPY --from=deps /app/node_modules node_modules
 COPY package.json ./
 COPY shared shared
 COPY server server
+# The Planka import runs inside the container at cutover (tools/planka-import/README.md).
+COPY tools tools
 COPY --from=build /app/dist/web dist/web
 # Attachments live here; mount a persistent volume on /data.
 RUN mkdir /data && chown node:node /data
