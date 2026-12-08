@@ -1,0 +1,68 @@
+import { resolve } from 'node:path'
+
+// Everything the server reads from the environment, in one place.
+
+export interface Config {
+  port: number
+  /** The external URL without a trailing slash. The OIDC redirect URI and cookie flags come from it. */
+  publicUrl: string
+  databaseUrl: string | undefined
+  dev: boolean
+  oidc: {
+    issuer: string
+    clientId: string
+    clientSecret: string
+    /** Empty: anyone the identity provider lets through may log in. */
+    allowedGroup: string
+  } | null
+  /** Where the built web UI lives. */
+  webDir: string
+  /** Writable directory for attachments (a volume in production). */
+  dataDir: string
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const port = Number(env.PORT ?? 3000)
+  const publicUrl = (env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/+$/, '')
+  const issuer = env.OIDC_ISSUER?.trim()
+  const oidc = issuer
+    ? {
+        issuer,
+        clientId: required(env, 'OIDC_CLIENT_ID'),
+        clientSecret: required(env, 'OIDC_CLIENT_SECRET'),
+        allowedGroup: env.OIDC_ALLOWED_GROUP?.trim() ?? '',
+      }
+    : null
+  return {
+    port,
+    publicUrl,
+    databaseUrl: env.DATABASE_URL,
+    dev: env.NODE_ENV === 'development',
+    oidc,
+    webDir: env.WEB_DIR ?? new URL('../dist/web', import.meta.url).pathname,
+    dataDir: resolve(env.DATA_DIR ?? 'data'),
+  }
+}
+
+function required(env: NodeJS.ProcessEnv, name: string): string {
+  const v = env[name]?.trim()
+  if (!v) throw new Error(`${name} is required when OIDC_ISSUER is set`)
+  return v
+}
+
+/**
+ * Whether a browser request's Origin may use the session cookie. A missing Origin is a same-origin
+ * GET or a non-browser client. In development any localhost origin is fine (the Vite dev server).
+ */
+export function originAllowed(config: Config, origin: string | undefined): boolean {
+  if (!origin) return true
+  if (origin === new URL(config.publicUrl).origin) return true
+  if (config.dev) {
+    try {
+      return ['localhost', '127.0.0.1'].includes(new URL(origin).hostname)
+    } catch {
+      return false
+    }
+  }
+  return false
+}

@@ -1,0 +1,1153 @@
+openapi: 3.1.0
+info:
+  title: schnipsel API
+  version: 1.0.0
+  description: |
+    A small kanban for people and agents. `shared/api.ts` holds the same types for TypeScript
+    clients; a test fails when the server's routes and this file disagree.
+
+    **Auth.** Every endpoint needs either the browser session cookie (`schnipsel_session`) or
+    `Authorization: Bearer <token>` with a personal token from `POST /tokens`. Everything done with
+    a token is recorded with `via` set to the token's name.
+
+    **Writes** must send `Content-Type: application/json`.
+
+    **Routes outside /api/v1** (browser only):
+    - `GET /auth/login?return=<path>`: starts the OIDC login (authorization code + PKCE).
+    - `GET /auth/callback`: the OIDC redirect URI (`${PUBLIC_URL}/auth/callback`).
+    - `POST /auth/logout`: ends the session.
+    - `POST /auth/dev-login` `{ "username": "..." }`: logs in without OIDC. Exists only when
+      `NODE_ENV=development`; 404 otherwise.
+    - `GET /auth/info`: `{ "oidc": bool, "devLogin": bool }`, which login the UI offers. No auth.
+    - `GET /healthz`: 200 `{ "ok": true }` when the database answers. No auth.
+
+    **Token hand-off for desktop clients.** Open
+    `${PUBLIC_URL}/connect?name=<token name>&redirect_uri=http://127.0.0.1:<port>/<path>&state=<random>`
+    in the browser. After the person logs in and confirms, the browser is sent to
+    `redirect_uri?token=<secret>&state=<state>`. Only `http://127.0.0.1` and `http://localhost`
+    redirect URIs are accepted.
+
+    **Live updates.** `GET /live` upgrades to a WebSocket (see the path for the protocol).
+servers:
+  - url: /api/v1
+security:
+  - session: []
+  - bearer: []
+
+paths:
+  /me:
+    get:
+      operationId: getMe
+      summary: The caller, and the token's name if a token was used
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /users:
+    get:
+      operationId: listUsers
+      summary: Everyone who has logged in (candidates for project membership)
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Person' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /tokens:
+    get:
+      operationId: listTokens
+      summary: The caller's personal tokens (without secrets)
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ApiToken' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createToken
+      summary: Create a personal token. Browser session only; a token cannot create tokens.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateTokenRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CreatedToken' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /tokens/{id}:
+    delete:
+      operationId: revokeToken
+      summary: Revoke one of the caller's tokens
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Revoked }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /projects:
+    get:
+      operationId: listProjects
+      summary: The caller's projects, each with its boards
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ProjectWithBoards' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createProject
+      summary: Create a project; the caller becomes its first member
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateProjectRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /projects/{key}:
+    parameters: [{ $ref: '#/components/parameters/ProjectKey' }]
+    get:
+      operationId: getProject
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ProjectWithBoards' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateProject
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateProjectRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /projects/{key}/boards:
+    parameters: [{ $ref: '#/components/parameters/ProjectKey' }]
+    get:
+      operationId: listBoards
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Board' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createBoard
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateBoardRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/BoardSnapshot' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /projects/{key}/members:
+    parameters: [{ $ref: '#/components/parameters/ProjectKey' }]
+    get:
+      operationId: listMembers
+      summary: The project's members (who cards can be assigned to)
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Person' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: addMember
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AddMemberRequest' } } }
+      responses:
+        '200':
+          description: The members after the change
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Person' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /projects/{key}/members/{userId}:
+    parameters:
+      - { $ref: '#/components/parameters/ProjectKey' }
+      - { name: userId, in: path, required: true, schema: { type: integer } }
+    delete:
+      operationId: removeMember
+      summary: Remove a member. The last member cannot be removed.
+      responses:
+        '200':
+          description: The members after the change
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Person' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /projects/{key}/labels:
+    parameters: [{ $ref: '#/components/parameters/ProjectKey' }]
+    get:
+      operationId: listLabels
+      summary: Every label used on the project's cards, sorted
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { type: string } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /boards/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getBoard
+      summary: Board snapshot with columns, cards, sub-tasks, members and the event cursor
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BoardSnapshot' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateBoard
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateBoardRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Board' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteBoard
+      summary: Delete a board that has no cards left (archived ones included)
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /boards/{id}/columns:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: createColumn
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateColumnRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Column' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /columns/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: updateColumn
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateColumnRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Column' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteColumn
+      summary: Delete a column that holds no cards (archived ones included)
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /cards:
+    post:
+      operationId: createCard
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateCardRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/CardDetail' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    get:
+      operationId: getCard
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CardDetail' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateCard
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateCardRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CardDetail' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: archiveCard
+      summary: Archive the card (PATCH archived=false restores it)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CardDetail' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/move:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    post:
+      operationId: moveCard
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MoveCardRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CardDetail' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/comments:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    get:
+      operationId: listComments
+      summary: Oldest first
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Comment' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createComment
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateCommentRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Comment' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /comments/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: updateComment
+      summary: Edit the caller's own comment
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateCommentRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Comment' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteComment
+      summary: Delete the caller's own comment
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/links:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    get:
+      operationId: listLinks
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Link' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createLink
+      summary: Link a branch, PR, session or URL. Idempotent per (kind, ref).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateLinkRequest' } } }
+      responses:
+        '200': { description: The link already existed, content: { application/json: { schema: { $ref: '#/components/schemas/Link' } } } }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Link' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/links/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/CardKey' }
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      operationId: deleteLink
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /boards/{id}/cards:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: listBoardCardsByState
+      summary: The board's archive or trash, newest first (at most 500)
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string, enum: [archived, trashed] } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CardList' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/attachments:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    get:
+      operationId: listAttachments
+      summary: Oldest first
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Attachment' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: uploadAttachment
+      summary: Upload a file (raw body, at most 25 MB)
+      description: |
+        Send the file's bytes as the body and its type as Content-Type. PNG, JPEG, GIF and WebP
+        are recognised from the bytes and shown inline; everything else downloads. The first image
+        on a card without a cover becomes its cover. The uploader follows the card.
+      parameters:
+        - { name: name, in: query, required: false, schema: { type: string, maxLength: 255 }, description: The file name }
+      requestBody:
+        required: true
+        content: { '*/*': { schema: { type: string, format: binary } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Attachment' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /attachments/{id}/content:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAttachmentContent
+      summary: The file's bytes
+      description: Images are served inline, other files as a download. The bytes behind an id never change.
+      responses:
+        '200': { description: The file, content: { '*/*': { schema: { type: string, format: binary } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /attachments/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete:
+      operationId: deleteAttachment
+      summary: Delete the attachment and its file (clears the cover if it was one)
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/checklists:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    post:
+      operationId: createChecklist
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateChecklistRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Checklist' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /checklists/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: updateChecklist
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateChecklistRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Checklist' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteChecklist
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /checklists/{id}/items:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: createChecklistItem
+      summary: Add an item; returns the whole checklist
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateChecklistItemRequest' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Checklist' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /checklist-items/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: updateChecklistItem
+      summary: Change, tick or move an item; returns the whole checklist
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateChecklistItemRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Checklist' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteChecklistItem
+      summary: Remove an item; returns the whole checklist
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Checklist' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /cards/{key}/follow:
+    parameters: [{ $ref: '#/components/parameters/CardKey' }]
+    put:
+      operationId: followCard
+      summary: Get notifications for this card
+      responses:
+        '204': { description: Following }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: unfollowCard
+      responses:
+        '204': { description: Not following }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /notifications:
+    get:
+      operationId: listNotifications
+      summary: Newest first
+      parameters:
+        - { name: unread, in: query, required: false, schema: { type: boolean } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationsPage' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /notifications/read:
+    post:
+      operationId: markNotificationsRead
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MarkReadRequest' } } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: object, required: [unread], properties: { unread: { type: integer } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /search:
+    get:
+      operationId: search
+      summary: Cards whose key equals q, or whose title or description contains it. At most 50, newest first.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - { name: project, in: query, required: false, schema: { type: string }, description: Limit to one project key }
+        - { name: archived, in: query, required: false, schema: { type: boolean, default: false } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SearchResult' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /events:
+    get:
+      operationId: listEvents
+      summary: Events after `since`, oldest first, from the caller's projects
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: integer, default: 0 }, description: Return events with an id greater than this }
+        - { name: project, in: query, required: false, schema: { type: string }, description: Only this project key }
+        - { name: card, in: query, required: false, schema: { type: string }, description: Only this card key (its activity) }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 200, minimum: 1, maximum: 1000 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EventsPage' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /live:
+    get:
+      operationId: live
+      summary: WebSocket with the same events as GET /events, pushed as they commit
+      description: |
+        Upgrade with `GET /api/v1/live[?since=<id>]`. The browser authenticates with its cookie and
+        must send its own origin; other clients send `Authorization: Bearer <token>`.
+        Server messages are JSON `LiveMessage`s: first `{ "t": "hello", "me": Me, "lastEventId": n }`,
+        then every event after `since` (when given) as `{ "t": "event", "event": Event }`, then new
+        events as they commit. The server sends a WebSocket ping every 30 s. Clients send nothing.
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: integer } }
+      responses:
+        '101': { description: Switching protocols }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: schnipsel_session
+    bearer:
+      type: http
+      scheme: bearer
+      description: Personal token from POST /tokens (`sn_...`)
+
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+    ProjectKey: { name: key, in: path, required: true, schema: { type: string, pattern: '^[A-Z][A-Z0-9]{1,9}$' } }
+    CardKey: { name: key, in: path, required: true, schema: { type: string, pattern: '^[A-Z][A-Z0-9]{1,9}-[0-9]+$' } }
+
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
+  schemas:
+    Category: { type: string, enum: [todo, doing, done] }
+    Priority: { type: string, enum: [low, medium, high, urgent] }
+    LinkKind: { type: string, enum: [branch, pr, session, url] }
+    Timestamp: { type: string, format: date-time }
+
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, enum: [bad_request, unauthorized, forbidden, not_found, conflict, internal] }
+            message: { type: string }
+
+    Person:
+      type: object
+      required: [id, username, name, email, avatarUrl]
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        name: { type: string }
+        email: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'] }
+
+    Me:
+      allOf:
+        - { $ref: '#/components/schemas/Person' }
+        - type: object
+          required: [via]
+          properties:
+            via: { type: [string, 'null'], description: The token's name, or null for the browser session }
+
+    ApiToken:
+      type: object
+      required: [id, name, prefix, createdAt, lastUsedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        prefix: { type: string }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        lastUsedAt: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+
+    CreatedToken:
+      allOf:
+        - { $ref: '#/components/schemas/ApiToken' }
+        - type: object
+          required: [token]
+          properties:
+            token: { type: string, description: The secret. Shown once. }
+
+    CreateTokenRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+
+    Project:
+      type: object
+      required: [id, key, name, description, createdAt]
+      properties:
+        id: { type: integer }
+        key: { type: string, pattern: '^[A-Z][A-Z0-9]{1,9}$' }
+        name: { type: string }
+        description: { type: string }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+    ProjectWithBoards:
+      allOf:
+        - { $ref: '#/components/schemas/Project' }
+        - type: object
+          required: [boards]
+          properties:
+            boards: { type: array, items: { $ref: '#/components/schemas/Board' } }
+
+    CreateProjectRequest:
+      type: object
+      required: [key, name]
+      properties:
+        key: { type: string, pattern: '^[A-Z][A-Z0-9]{1,9}$' }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string }
+
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string }
+
+    AddMemberRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: integer }
+
+    Board:
+      type: object
+      required: [id, projectKey, name, position]
+      properties:
+        id: { type: integer }
+        projectKey: { type: string }
+        name: { type: string }
+        position: { type: integer }
+
+    CreateBoardRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        columns:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name, category]
+            properties:
+              name: { type: string }
+              category: { $ref: '#/components/schemas/Category' }
+
+    UpdateBoardRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        position: { type: integer, minimum: 0 }
+
+    Column:
+      type: object
+      required: [id, boardId, name, category, position]
+      properties:
+        id: { type: integer }
+        boardId: { type: integer }
+        name: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        position: { type: integer }
+
+    CreateColumnRequest:
+      type: object
+      required: [name, category]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        category: { $ref: '#/components/schemas/Category' }
+        position: { type: integer, minimum: 0 }
+
+    UpdateColumnRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        category: { $ref: '#/components/schemas/Category' }
+        position: { type: integer, minimum: 0 }
+
+    Link:
+      type: object
+      required: [id, cardKey, kind, ref, url, title, createdBy, via, createdAt]
+      properties:
+        id: { type: integer }
+        cardKey: { type: string }
+        kind: { $ref: '#/components/schemas/LinkKind' }
+        ref: { type: string }
+        url: { type: [string, 'null'] }
+        title: { type: [string, 'null'] }
+        createdBy: { $ref: '#/components/schemas/Person' }
+        via: { type: [string, 'null'] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+    Card:
+      type: object
+      required: [key, number, projectKey, boardId, columnId, category, position, title, description, priority, labels, assignee, due, parentKey, subtasks, checklist, commentCount, attachmentCount, cover, links, createdBy, createdAt, updatedAt, archived, trashed]
+      properties:
+        key: { type: string, example: SN-12 }
+        number: { type: integer }
+        projectKey: { type: string }
+        boardId: { type: integer }
+        columnId: { type: integer }
+        category: { $ref: '#/components/schemas/Category' }
+        position: { type: integer, description: "Top-level card: index in its column. Sub-task: index among its parent's sub-tasks (0-based)" }
+        title: { type: string }
+        description: { type: string, description: Markdown }
+        priority: { oneOf: [{ $ref: '#/components/schemas/Priority' }, { type: 'null' }] }
+        labels: { type: array, items: { type: string } }
+        assignee: { oneOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }] }
+        due: { type: [string, 'null'], format: date }
+        parentKey: { type: [string, 'null'] }
+        subtasks:
+          type: object
+          required: [total, done]
+          properties:
+            total: { type: integer }
+            done: { type: integer }
+        checklist:
+          type: object
+          description: Items over all of the card's checklists
+          required: [total, done]
+          properties:
+            total: { type: integer }
+            done: { type: integer }
+        commentCount: { type: integer }
+        attachmentCount: { type: integer }
+        cover: { oneOf: [{ $ref: '#/components/schemas/Cover' }, { type: 'null' }] }
+        links: { type: array, items: { $ref: '#/components/schemas/Link' } }
+        createdBy: { $ref: '#/components/schemas/Person' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+        archived: { type: boolean, description: Finished and put away; hidden from the board }
+        trashed: { type: boolean, description: Thrown away; hidden everywhere except the trash }
+
+    Cover:
+      type: object
+      required: [attachmentId, url, width, height]
+      properties:
+        attachmentId: { type: integer }
+        url: { type: string }
+        width: { type: [integer, 'null'] }
+        height: { type: [integer, 'null'] }
+
+    CardDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Card' }
+        - type: object
+          required: [parent, children, attachments, checklists, followers, following]
+          properties:
+            parent:
+              oneOf:
+                - type: object
+                  required: [key, title, category]
+                  properties:
+                    key: { type: string }
+                    title: { type: string }
+                    category: { $ref: '#/components/schemas/Category' }
+                - { type: 'null' }
+            children: { type: array, items: { $ref: '#/components/schemas/Card' } }
+            attachments: { type: array, items: { $ref: '#/components/schemas/Attachment' } }
+            checklists: { type: array, items: { $ref: '#/components/schemas/Checklist' } }
+            followers: { type: array, items: { $ref: '#/components/schemas/Person' } }
+            following: { type: boolean, description: Whether the caller follows the card }
+
+    CreateCardRequest:
+      type: object
+      required: [title]
+      properties:
+        boardId: { type: integer, description: Required unless parentKey is set }
+        columnId: { type: integer }
+        title: { type: string, minLength: 1, maxLength: 500 }
+        description: { type: string }
+        priority: { oneOf: [{ $ref: '#/components/schemas/Priority' }, { type: 'null' }] }
+        labels: { type: array, items: { type: string } }
+        assigneeId: { type: [integer, 'null'] }
+        due: { type: [string, 'null'], format: date }
+        parentKey: { type: string }
+        position: { type: integer, minimum: 0 }
+
+    UpdateCardRequest:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 500 }
+        description: { type: string }
+        priority: { oneOf: [{ $ref: '#/components/schemas/Priority' }, { type: 'null' }] }
+        labels: { type: array, items: { type: string } }
+        assigneeId: { type: [integer, 'null'] }
+        due: { type: [string, 'null'], format: date }
+        parentKey: { type: [string, 'null'] }
+        archived: { type: boolean, description: false restores an archived card }
+        trashed: { type: boolean, description: true moves the card to the trash, false takes it out }
+        coverAttachmentId: { type: [integer, 'null'], description: An image attachment of this card, or null }
+
+    MoveCardRequest:
+      type: object
+      description: Give columnId, or category to use the first column of that category on the card's board.
+      properties:
+        columnId: { type: integer }
+        category: { $ref: '#/components/schemas/Category' }
+        position: { type: integer, minimum: 0, description: 0-based index in the target column after the move; omitted means last }
+
+    BoardSnapshot:
+      type: object
+      required: [project, board, columns, cards, subtasks, members, labels, lastEventId, fetchedAt]
+      properties:
+        project: { $ref: '#/components/schemas/Project' }
+        board: { $ref: '#/components/schemas/Board' }
+        columns: { type: array, items: { $ref: '#/components/schemas/Column' } }
+        cards: { type: array, items: { $ref: '#/components/schemas/Card' }, description: Top-level cards, by column then position }
+        subtasks: { type: array, items: { $ref: '#/components/schemas/Card' } }
+        members: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        labels: { type: array, items: { type: string } }
+        lastEventId: { type: integer }
+        fetchedAt: { $ref: '#/components/schemas/Timestamp' }
+
+    Comment:
+      type: object
+      required: [id, cardKey, body, author, via, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        cardKey: { type: string }
+        body: { type: string, description: Markdown }
+        author: { $ref: '#/components/schemas/Person' }
+        via: { type: [string, 'null'] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+
+    CreateCommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1 }
+
+    UpdateCommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1 }
+
+    CreateLinkRequest:
+      type: object
+      required: [kind, ref]
+      properties:
+        kind: { $ref: '#/components/schemas/LinkKind' }
+        ref: { type: string, minLength: 1 }
+        url: { type: [string, 'null'] }
+        title: { type: [string, 'null'] }
+
+    ColumnRef:
+      type: object
+      required: [id, name, category]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+
+    FieldChange:
+      type: object
+      required: [field, from, to]
+      properties:
+        field: { type: string, enum: [title, description, priority, labels, assignee, due, parent, cover] }
+        from: {}
+        to: {}
+
+    Event:
+      description: |
+        Meta fields plus one payload, told apart by `type`. Card payloads carry the card after the
+        change: card.created, card.archived, card.trashed, card.restored `{ card }`; card.updated
+        `{ card, changes: FieldChange[] }`; card.moved `{ card, from: ColumnRef, to: ColumnRef }`.
+        Others: project.created/updated `{ project }`, member.added/removed `{ person }`,
+        board.created/updated/deleted `{ board }`, column.created/updated/deleted `{ column }`,
+        comment.created/updated/deleted `{ comment }`, link.added/removed `{ link }`,
+        attachment.added/removed `{ attachment }`, checklist.created/updated/deleted `{ checklist }`.
+        Events on a card that do not carry the card can still change what it shows (counts, cover):
+        a client that shows the card fetches `GET /cards/{key}` again.
+      type: object
+      required: [id, at, actor, via, projectKey, boardId, cardKey, type]
+      properties:
+        id: { type: integer, description: 'Only grows, in commit order (there may be gaps)' }
+        at: { $ref: '#/components/schemas/Timestamp' }
+        actor: { $ref: '#/components/schemas/Person' }
+        via: { type: [string, 'null'] }
+        projectKey: { type: string }
+        boardId: { type: [integer, 'null'] }
+        cardKey: { type: [string, 'null'] }
+        type:
+          type: string
+          enum:
+            - project.created
+            - project.updated
+            - member.added
+            - member.removed
+            - board.created
+            - board.updated
+            - board.deleted
+            - column.created
+            - column.updated
+            - column.deleted
+            - card.created
+            - card.updated
+            - card.moved
+            - card.archived
+            - card.restored
+            - card.trashed
+            - comment.created
+            - comment.updated
+            - comment.deleted
+            - link.added
+            - link.removed
+            - attachment.added
+            - attachment.removed
+            - checklist.created
+            - checklist.updated
+            - checklist.deleted
+        project: { $ref: '#/components/schemas/Project' }
+        person: { $ref: '#/components/schemas/Person' }
+        board: { $ref: '#/components/schemas/Board' }
+        column: { $ref: '#/components/schemas/Column' }
+        card: { $ref: '#/components/schemas/Card' }
+        changes: { type: array, items: { $ref: '#/components/schemas/FieldChange' } }
+        from: { $ref: '#/components/schemas/ColumnRef' }
+        to: { $ref: '#/components/schemas/ColumnRef' }
+        comment: { $ref: '#/components/schemas/Comment' }
+        link: { $ref: '#/components/schemas/Link' }
+        attachment: { $ref: '#/components/schemas/Attachment' }
+        checklist: { $ref: '#/components/schemas/Checklist' }
+
+    EventsPage:
+      type: object
+      required: [events, lastEventId, more]
+      properties:
+        events: { type: array, items: { $ref: '#/components/schemas/Event' } }
+        lastEventId: { type: integer }
+        more: { type: boolean }
+
+    LiveMessage:
+      oneOf:
+        - type: object
+          required: [t, me, lastEventId]
+          properties:
+            t: { const: hello }
+            me: { $ref: '#/components/schemas/Me' }
+            lastEventId: { type: integer }
+        - type: object
+          required: [t, event]
+          properties:
+            t: { const: event }
+            event: { $ref: '#/components/schemas/Event' }
+        - type: object
+          required: [t, notification]
+          properties:
+            t: { const: notification }
+            notification: { $ref: '#/components/schemas/Notification' }
+
+    SearchResult:
+      type: object
+      required: [cards]
+      properties:
+        cards: { type: array, items: { $ref: '#/components/schemas/Card' } }
+
+    Attachment:
+      type: object
+      required: [id, cardKey, name, contentType, size, width, height, image, url, createdBy, via, createdAt]
+      properties:
+        id: { type: integer }
+        cardKey: { type: string }
+        name: { type: string }
+        contentType: { type: string }
+        size: { type: integer, description: Bytes }
+        width: { type: [integer, 'null'], description: Pixel width of PNG, JPEG, GIF and WebP images }
+        height: { type: [integer, 'null'] }
+        image: { type: boolean, description: Shown inline }
+        url: { type: string, description: 'Same-origin URL of the bytes: GET /attachments/{id}/content' }
+        createdBy: { $ref: '#/components/schemas/Person' }
+        via: { type: [string, 'null'] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+    ChecklistItem:
+      type: object
+      required: [id, checklistId, text, done, position]
+      properties:
+        id: { type: integer }
+        checklistId: { type: integer }
+        text: { type: string }
+        done: { type: boolean }
+        position: { type: integer }
+
+    Checklist:
+      type: object
+      required: [id, cardKey, name, position, items]
+      properties:
+        id: { type: integer }
+        cardKey: { type: string }
+        name: { type: string }
+        position: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/ChecklistItem' } }
+
+    CreateChecklistRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        position: { type: integer, minimum: 0 }
+
+    UpdateChecklistRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        position: { type: integer, minimum: 0 }
+
+    CreateChecklistItemRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 1000 }
+        done: { type: boolean }
+        position: { type: integer, minimum: 0, description: 0-based; omitted means last }
+
+    UpdateChecklistItemRequest:
+      type: object
+      properties:
+        text: { type: string, minLength: 1, maxLength: 1000 }
+        done: { type: boolean }
+        position: { type: integer, minimum: 0 }
+
+    Notification:
+      type: object
+      required: [id, event, read, createdAt]
+      properties:
+        id: { type: integer }
+        event: { $ref: '#/components/schemas/Event' }
+        read: { type: boolean }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+    NotificationsPage:
+      type: object
+      required: [notifications, unread]
+      properties:
+        notifications: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+        unread: { type: integer }
+
+    MarkReadRequest:
+      type: object
+      properties:
+        ids: { type: array, items: { type: integer } }
+        all: { type: boolean }
+
+    CardList:
+      type: object
+      required: [cards]
+      properties:
+        cards: { type: array, items: { $ref: '#/components/schemas/Card' } }

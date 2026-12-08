@@ -1,0 +1,516 @@
+// The board page: header, columns with drag and drop, and the card detail pane on the right.
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  MeasuringStrategy,
+  PointerSensor,
+  pointerWithin,
+  type CollisionDetection,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core'
+import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+import { Activity, Archive, ChevronDown, Pencil, Plus, Search, Trash2, User, WifiOff, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import type { BoardSnapshot, Card, Category, Column as ColumnT, CreateCardRequest } from '../../../shared/api.ts'
+import { IconButton, PrimaryButton } from '@/components/bits'
+import { fieldClass, FormDialog, useConfirm } from '@/components/FormDialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useApp } from '../App'
+import { api, errorText } from '@/lib/api'
+import { useT } from '@/lib/i18n'
+import { remember, toKey } from '@/lib/cards'
+import { boardPath, navigate } from '@/lib/router'
+import { ActivityPane } from './ActivityPane'
+import { CardView } from './Card'
+import { Column } from './Column'
+import { Detail } from './Detail'
+import { StatePane } from './StatePane'
+import { useBoard } from './useBoard'
+
+type Side = 'archived' | 'trashed' | 'activity' | null
+
+// The column under the pointer wins, and within it the card under the pointer. closestCorners
+// alone pulls a drop over an empty column towards the nearest card in the next one.
+const collision: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  if (!hits.length) return closestCorners(args)
+  const cards = hits.filter((h) => !String(h.id).startsWith('col:'))
+  return cards.length ? cards : hits
+}
+
+export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string; boardId: number; cardKey: string | null }) {
+  const t = useT()
+  const { me, online, reloadProjects } = useApp()
+  const { snap, setSnap, error, refetch } = useBoard(boardId)
+  const [filter, setFilter] = useState('')
+  const [mine, setMine] = useState(false)
+  const [side, setSide] = useState<Side>(null)
+  const [composing, setComposing] = useState<number | null>(null)
+  const [renameCol, setRenameCol] = useState<ColumnT | null>(null)
+  const [addCol, setAddCol] = useState(false)
+  const [renameBoard, setRenameBoard] = useState(false)
+  const [confirmNode, confirm] = useConfirm()
+  const firstPaint = useRef(true)
+  const filterRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    localStorage.setItem('lastBoard', String(boardId))
+  }, [boardId])
+  useEffect(() => {
+    if (!snap) return
+    remember(snap.cards)
+    requestAnimationFrame(() => (firstPaint.current = false))
+  }, [snap])
+
+  const open = useCallback((key: string | null) => navigate(boardPath(projectKey, boardId, key)), [projectKey, boardId])
+
+  // Keyboard: N new card, / filter, Esc closes the pane.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (el.closest('input, textarea, [contenteditable], [role="dialog"], [role="menu"]')) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'n' && snap) {
+        e.preventDefault()
+        setComposing(snap.columns.find((c) => c.category === 'todo')?.id ?? snap.columns[0]?.id ?? null)
+      } else if (e.key === '/') {
+        e.preventDefault()
+        filterRef.current?.focus()
+      } else if (e.key === 'Escape') {
+        if (composing !== null) setComposing(null)
+        else if (cardKey) open(null)
+        else setSide(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [snap, cardKey, open, composing])
+
+  const cards = useMemo(() => Object.fromEntries((snap?.cards ?? []).map((c) => [c.key, c])), [snap])
+  const visible = useCallback(
+    (c: Card) => {
+      if (mine && c.assignee?.id !== me.id) return false
+      const q = filter.trim().toLowerCase()
+      if (!q) return true
+      return c.key.toLowerCase() === q || String(c.number) === q || c.title.toLowerCase().includes(q) || c.labels.some((l) => l.toLowerCase().includes(q))
+    },
+    [filter, mine, me.id],
+  )
+  const base = useMemo(() => {
+    const lists: Record<number, string[]> = {}
+    for (const col of snap?.columns ?? []) lists[col.id] = []
+    for (const c of snap?.cards ?? []) if (visible(c)) lists[c.columnId]?.push(c.key)
+    return lists
+  }, [snap, visible])
+
+  // --- drag and drop ------------------------------------------------------------------------
+  const [order, setOrder] = useState<Record<number, string[]> | null>(null)
+  const [active, setActive] = useState<string | null>(null)
+  const [overCol, setOverCol] = useState<number | null>(null)
+  const origin = useRef<number | null>(null)
+  const lists = order ?? base
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
+
+  const containerOf = (id: string, l = lists): number | null => {
+    if (id.startsWith('col:')) return Number(id.slice(4))
+    for (const [col, keys] of Object.entries(l)) if (keys.includes(id)) return Number(col)
+    return null
+  }
+
+  function onDragStart(e: DragStartEvent) {
+    const key = String(e.active.id)
+    setActive(key)
+    setOrder(base)
+    origin.current = containerOf(key, base)
+  }
+
+  function onDragOver(e: DragOverEvent) {
+    if (!e.over) return
+    const key = String(e.active.id)
+    const from = containerOf(key)
+    const to = containerOf(String(e.over.id))
+    setOverCol(to)
+    if (from === null || to === null || from === to) return
+    setOrder((prev) => {
+      const l = prev ?? base
+      const target = [...l[to]]
+      const overIndex = target.indexOf(String(e.over!.id))
+      target.splice(overIndex < 0 ? target.length : overIndex, 0, key)
+      return { ...l, [from]: l[from].filter((k) => k !== key), [to]: target }
+    })
+  }
+
+  async function onDragEnd(e: DragEndEvent) {
+    const key = String(e.active.id)
+    const cur = lists
+    setActive(null)
+    setOverCol(null)
+    const to = e.over ? containerOf(String(e.over.id)) : null
+    if (to === null || !snap) return setOrder(null)
+    let target = cur[to]
+    const oldIndex = target.indexOf(key)
+    const overIndex = target.indexOf(String(e.over!.id))
+    if (overIndex >= 0 && oldIndex !== overIndex) target = arrayMove(target, oldIndex, overIndex)
+    const index = target.indexOf(key)
+    setOrder(null)
+    if (to === origin.current && base[to].indexOf(key) === index) return
+    await moveCard(key, to, index, target)
+  }
+
+  /** Moves a card; `index` and `visibleList` are in the filtered view, the API wants the full column. */
+  async function moveCard(key: string, columnId: number, index?: number, visibleList?: string[]) {
+    if (!snap) return
+    const full = snap.cards.filter((c) => c.columnId === columnId && c.key !== key).map((c) => c.key)
+    let position = full.length
+    if (index !== undefined && visibleList) {
+      const before = visibleList[index - 1]
+      const after = visibleList[index + 1]
+      position = before ? full.indexOf(before) + 1 : after ? Math.max(0, full.indexOf(after)) : 0
+    }
+    const col = snap.columns.find((c) => c.id === columnId)!
+    // Optimistic: put the card where it was dropped, then let the server's answer win.
+    setSnap((s) => (s ? placeCard(s, key, col, position) : s))
+    try {
+      await api.post(`/cards/${key}/move`, { columnId, position })
+    } catch (err) {
+      toast.error(errorText(err))
+      void refetch()
+    }
+  }
+
+  async function createCard(columnId: number, title: string) {
+    try {
+      await api.post('/cards', { boardId, columnId, title, position: 0 } satisfies CreateCardRequest)
+      await refetch()
+    } catch (err) {
+      toast.error(errorText(err))
+      throw err
+    }
+  }
+
+  async function setState(key: string, body: { archived?: boolean; trashed?: boolean }) {
+    setSnap((s) => (s ? { ...s, cards: s.cards.filter((c) => c.key !== key) } : s))
+    try {
+      if (body.archived) await api.del(`/cards/${key}`)
+      else await api.patch(`/cards/${key}`, body)
+    } catch (err) {
+      toast.error(errorText(err))
+    }
+    void refetch()
+  }
+
+  if (error) {
+    return (
+      <div className="grid flex-1 place-items-center px-6 text-center text-[13px] text-fg-3">
+        <p className="max-w-[360px]">{t('board.notFound')}</p>
+      </div>
+    )
+  }
+  if (!snap) return <BoardSkeleton />
+
+  const activeCard = active ? cards[active] : null
+  const cardCount = snap.cards.length
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="@container/head flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 whitespace-nowrap">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex max-w-[280px] min-w-[90px] shrink items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-surface-2">
+                <span className="font-mono text-[11.5px] font-semibold text-brand-text">{snap.project.key}</span>
+                <span className="text-fg-3">/</span>
+                <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-fg">{snap.board.name}</span>
+                <ChevronDown size={13} className="text-fg-3" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-52">
+              <DropdownMenuItem onSelect={() => setRenameBoard(true)}>
+                <Pencil /> {t('board.rename')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setAddCol(true)}>
+                <Plus /> {t('board.addColumn')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={async () => {
+                  if (!(await confirm({ title: t('board.delete'), body: snap.board.name, action: t('common.delete') }))) return
+                  try {
+                    await api.del(`/boards/${boardId}`)
+                    await reloadProjects()
+                    navigate('/')
+                  } catch (err) {
+                    toast.error(errorText(err))
+                  }
+                }}
+              >
+                <Trash2 /> {t('board.delete')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span className="hidden text-[12px] text-fg-3 tabular-nums @[480px]/head:inline">{cardCount}</span>
+          {!online && (
+            <span className="flex items-center gap-1.5 rounded-full border border-line px-2 text-[11px] leading-[19px] text-fg-3">
+              <WifiOff size={11} /> {t('app.offline')}
+            </span>
+          )}
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <label className="relative hidden h-7 w-[180px] items-center @[560px]/head:flex rounded-lg border border-line bg-surface-2/50 pr-1 pl-2 transition-colors focus-within:border-[var(--ring)]">
+              <Search size={13} className="shrink-0 text-fg-3" />
+              <input
+                ref={filterRef}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') (setFilter(''), e.currentTarget.blur())
+                  // Enter on a card number opens it, on this board or any other.
+                  const key = e.key === 'Enter' ? toKey(filter, projectKey) : null
+                  if (key) {
+                    setFilter('')
+                    e.currentTarget.blur()
+                    navigate(`/${key}`)
+                  }
+                }}
+                placeholder={t('board.filter')}
+                aria-label={t('board.filter')}
+                className="min-w-0 flex-1 bg-transparent px-1.5 text-[12px] text-fg outline-none placeholder:text-fg-3"
+              />
+              {filter ? (
+                <button onClick={() => setFilter('')} aria-label={t('common.close')} className="text-fg-3 hover:text-fg">
+                  <X size={13} />
+                </button>
+              ) : (
+                <kbd className="rounded border border-line px-1 font-mono text-[10px] text-fg-3">/</kbd>
+              )}
+            </label>
+            <IconButton label={t('board.onlyMine')} active={mine} onClick={() => setMine(!mine)}>
+              <User size={14} />
+            </IconButton>
+            <IconButton label={t('activity.board')} active={side === 'activity'} onClick={() => setSide(side === 'activity' ? null : 'activity')}>
+              <Activity size={14} />
+            </IconButton>
+            <IconButton label={t('board.archive')} active={side === 'archived'} onClick={() => setSide(side === 'archived' ? null : 'archived')}>
+              <Archive size={14} />
+            </IconButton>
+            <IconButton label={t('board.trash')} active={side === 'trashed'} onClick={() => setSide(side === 'trashed' ? null : 'trashed')}>
+              <Trash2 size={14} />
+            </IconButton>
+            <PrimaryButton
+              className="ml-1"
+              onClick={() => setComposing(snap.columns.find((c) => c.category === 'todo')?.id ?? snap.columns[0]?.id ?? null)}
+            >
+              <Plus size={14} strokeWidth={2.4} />
+              <span className="hidden @[720px]/head:inline">{t('board.newCard')}</span>
+              <kbd className="ml-0.5 hidden rounded bg-black/10 px-1 font-mono text-[10px] @[720px]/head:inline">N</kbd>
+            </PrimaryButton>
+          </div>
+        </header>
+
+        <DndContext
+          sensors={sensors}
+          collisionDetection={collision}
+          measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+          onDragStart={onDragStart}
+          onDragOver={onDragOver}
+          onDragEnd={(e) => void onDragEnd(e)}
+          onDragCancel={() => {
+            setActive(null)
+            setOrder(null)
+            setOverCol(null)
+          }}
+        >
+          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pt-3 pb-4">
+            {snap.columns.map((col, i) => (
+              <Column
+                key={col.id}
+                column={col}
+                columns={snap.columns}
+                keys={lists[col.id] ?? []}
+                cards={cards}
+                dragging={active !== null}
+                isOver={overCol === col.id}
+                isOrigin={origin.current === col.id}
+                firstPaint={firstPaint.current}
+                index={i}
+                selected={cardKey}
+                composing={composing === col.id}
+                setComposing={(on) => setComposing(on ? col.id : null)}
+                onCreate={createCard}
+                onOpen={open}
+                onMove={(key, columnId) => void moveCard(key, columnId)}
+                onArchive={(key) => void setState(key, { archived: true })}
+                onTrash={(key) => void setState(key, { trashed: true })}
+                onRename={setRenameCol}
+                onDelete={async (c) => {
+                  try {
+                    await api.del(`/columns/${c.id}`)
+                    void refetch()
+                  } catch (err) {
+                    toast.error(errorText(err))
+                  }
+                }}
+                onCategory={async (c, category) => {
+                  await api.patch(`/columns/${c.id}`, { category }).catch((err) => toast.error(errorText(err)))
+                  void refetch()
+                }}
+              />
+            ))}
+            <button
+              onClick={() => setAddCol(true)}
+              className="mt-9 flex h-10 w-[220px] shrink-0 items-center gap-1.5 rounded-xl border border-dashed border-line-strong px-3 text-[12.5px] text-fg-3 transition-colors hover:border-[var(--ring)] hover:text-fg"
+            >
+              <Plus size={14} /> {t('board.addColumn')}
+            </button>
+          </div>
+          <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }}>
+            {activeCard ? (
+              <div className="w-[284px]">
+                <CardView card={activeCard} lifted />
+              </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {cardKey ? (
+          <Pane key="detail">
+            <Detail key={cardKey} cardKey={cardKey} snap={snap} onClose={() => open(null)} onOpen={open} onChanged={refetch} />
+          </Pane>
+        ) : side === 'activity' ? (
+          <Pane key="activity" narrow>
+            <ActivityPane projectKey={projectKey} boardId={boardId} onClose={() => setSide(null)} onOpen={open} />
+          </Pane>
+        ) : side ? (
+          <Pane key={side} narrow>
+            <StatePane boardId={boardId} state={side} onClose={() => setSide(null)} onOpen={open} onChanged={refetch} />
+          </Pane>
+        ) : null}
+      </AnimatePresence>
+
+      <ColumnDialog
+        column={renameCol}
+        open={!!renameCol || addCol}
+        onClose={() => {
+          setRenameCol(null)
+          setAddCol(false)
+        }}
+        onSubmit={async (name, category) => {
+          if (renameCol) await api.patch(`/columns/${renameCol.id}`, { name, category })
+          else await api.post(`/boards/${boardId}/columns`, { name, category })
+          await refetch()
+        }}
+      />
+      <BoardRenameDialog
+        open={renameBoard}
+        name={snap.board.name}
+        onClose={() => setRenameBoard(false)}
+        onSubmit={async (name) => {
+          await api.patch(`/boards/${boardId}`, { name })
+          await Promise.all([refetch(), reloadProjects()])
+        }}
+      />
+      {confirmNode}
+    </div>
+  )
+}
+
+function Pane({ children, narrow }: { children: React.ReactNode; narrow?: boolean }) {
+  return (
+    <motion.aside
+      initial={{ opacity: 0, x: 16 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 16 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      className={['flex min-h-0 shrink-0 flex-col border-l border-line bg-surface', narrow ? 'w-[380px]' : 'w-[min(640px,52vw)]'].join(' ')}
+    >
+      {children}
+    </motion.aside>
+  )
+}
+
+function placeCard(s: BoardSnapshot, key: string, col: ColumnT, position: number): BoardSnapshot {
+  const card = s.cards.find((c) => c.key === key)
+  if (!card) return s
+  const moved: Card = { ...card, columnId: col.id, category: col.category }
+  const rest = s.cards.filter((c) => c.key !== key)
+  const target = rest.filter((c) => c.columnId === col.id)
+  target.splice(Math.min(position, target.length), 0, moved)
+  const others = rest.filter((c) => c.columnId !== col.id)
+  return { ...s, cards: [...others, ...target.map((c, i) => ({ ...c, position: i }))].sort((a, b) => a.columnId - b.columnId || a.position - b.position) }
+}
+
+function BoardSkeleton() {
+  return (
+    <div className="flex flex-1 flex-col">
+      <div className="h-12 border-b border-line" />
+      <div className="flex gap-3 px-4 pt-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="w-[300px] space-y-1.5">
+            <div className="skeleton mb-3 h-4 w-28 rounded" />
+            {[0, 1, 2].slice(0, 3 - i).map((j) => (
+              <div key={j} className="skeleton h-20 rounded-[10px]" />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ColumnDialog({ column, open, onClose, onSubmit }: { column: ColumnT | null; open: boolean; onClose: () => void; onSubmit: (name: string, category: Category) => Promise<void> }) {
+  const t = useT()
+  const [name, setName] = useState('')
+  const [category, setCategory] = useState<Category>('doing')
+  useEffect(() => {
+    if (!open) return
+    setName(column?.name ?? '')
+    setCategory(column?.category ?? 'doing')
+  }, [open, column])
+  return (
+    <FormDialog open={open} title={column ? t('board.renameColumn') : t('board.addColumn')} submit={column ? t('common.save') : t('common.create')} onClose={onClose} onSubmit={() => onSubmit(name.trim(), category)}>
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('board.columnName')} className={fieldClass} />
+      <div className="flex gap-1">
+        {(['todo', 'doing', 'done'] as const).map((c) => (
+          <button
+            type="button"
+            key={c}
+            onClick={() => setCategory(c)}
+            className={['h-7 flex-1 rounded-lg border text-[12px] font-medium', category === c ? 'border-line-strong bg-surface-2 text-fg' : 'border-line text-fg-3 hover:text-fg'].join(' ')}
+          >
+            {t(`category.${c}`)}
+          </button>
+        ))}
+      </div>
+    </FormDialog>
+  )
+}
+
+function BoardRenameDialog({ open, name, onClose, onSubmit }: { open: boolean; name: string; onClose: () => void; onSubmit: (name: string) => Promise<void> }) {
+  const t = useT()
+  const [value, setValue] = useState(name)
+  useEffect(() => {
+    if (open) setValue(name)
+  }, [open, name])
+  return (
+    <FormDialog open={open} title={t('board.rename')} submit={t('common.save')} onClose={onClose} onSubmit={() => onSubmit(value.trim())}>
+      <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={t('board.name')} className={fieldClass} />
+    </FormDialog>
+  )
+}

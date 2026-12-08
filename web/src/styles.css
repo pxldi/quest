@@ -1,0 +1,320 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* wusel's tokens. schnipsel changes the accent (amber, with dark ink on it), the muted grey
+   (raised for AA contrast), and adds clay as a second colour and blue for agents and links. */
+:root {
+  --bg: #f6f6f7;
+  --surface: #ffffff;
+  --surface-2: #efeff1;
+  --surface-hover: #fafafb;
+  --border: rgb(15 16 20 / 0.075);
+  --border-strong: rgb(15 16 20 / 0.14);
+  --text: #16171b;
+  --text-2: #4c4f57;
+  --muted: #6b6e76;
+  --accent: #e9b02c;
+  --accent-ink: #1b1c20;
+  --accent-text: #8f6209;
+  --accent-soft: rgb(233 176 44 / 0.16);
+  --ring: rgb(233 176 44 / 0.55);
+  --clay: #c2603f;
+  --agent: #3f5fc4;
+  --agent-soft: rgb(63 95 196 / 0.1);
+  --done: #3fae78;
+  --danger: #e5484d;
+  --hover: #f0f0f3;
+  --glow: rgb(233 176 44 / 0.07);
+  --shadow-card: 0 1px 1px rgb(16 17 20 / 0.03), 0 1px 3px rgb(16 17 20 / 0.04);
+  --shadow-hover: 0 2px 4px rgb(16 17 20 / 0.04), 0 6px 16px -6px rgb(16 17 20 / 0.12);
+  --shadow-lift: 0 22px 44px -12px rgb(16 17 20 / 0.28), 0 8px 16px -8px rgb(16 17 20 / 0.14);
+  --backdrop: rgb(20 21 26 / 0.18);
+  color-scheme: light;
+}
+
+:root.dark {
+  --bg: #0c0d0f;
+  --surface: #17181b;
+  --surface-2: #121315;
+  --surface-hover: #1c1d21;
+  --border: rgb(255 255 255 / 0.06);
+  --border-strong: rgb(255 255 255 / 0.12);
+  --text: #ececef;
+  --text-2: #b2b4bb;
+  --muted: #85888f;
+  --accent: #e9b02c;
+  --accent-ink: #1b1c20;
+  --accent-text: #e9b02c;
+  --accent-soft: rgb(233 176 44 / 0.13);
+  --ring: rgb(233 176 44 / 0.5);
+  --clay: #e08a65;
+  --agent: #7f9ff5;
+  --agent-soft: rgb(127 159 245 / 0.13);
+  --done: #3fae78;
+  --danger: #e5484d;
+  --hover: #222328;
+  --glow: rgb(233 176 44 / 0.06);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-hover: 0 4px 14px -4px rgb(0 0 0 / 0.55);
+  --shadow-lift: 0 28px 56px -12px rgb(0 0 0 / 0.75), 0 10px 20px -8px rgb(0 0 0 / 0.5);
+  --backdrop: rgb(0 0 0 / 0.45);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--muted);
+  --color-brand: var(--accent);
+  --color-brand-ink: var(--accent-ink);
+  --color-brand-text: var(--accent-text);
+  --color-brand-soft: var(--accent-soft);
+  --color-clay: var(--clay);
+  --color-agent: var(--agent);
+  --color-agent-soft: var(--agent-soft);
+  --color-done: var(--done);
+  --color-danger: var(--danger);
+
+  /* shadcn/ui tokens, mapped onto ours */
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-ink);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--text);
+  --color-destructive: var(--danger);
+  --color-border: var(--border);
+  --color-input: var(--border-strong);
+  --color-ring: var(--ring);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 520px at 18% -180px, var(--glow), transparent 70%),
+    radial-gradient(900px 480px at 85% -220px, var(--glow), transparent 70%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-feature-settings: 'ss01', 'ss03';
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Scrollbars: thin and quiet, a little bolder under the pointer, clear while dragged. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--text) 16%, transparent);
+  border-radius: 99px;
+  border: 3.5px solid transparent;
+  background-clip: content-box;
+  min-height: 36px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--text) 30%, transparent);
+  border-width: 2.5px;
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent);
+  border-width: 2.5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Text fields show focus on their own (a ring on the surrounding box), not with this outline. */
+:focus-visible:not(textarea, input) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-hover) 37%, var(--surface-2) 63%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+
+@keyframes pending-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pane-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.pane-in {
+  animation: pane-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-in,
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* Card descriptions and comments (markdown). */
+.prose-md {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.prose-md > * + * {
+  margin-top: 0.7em;
+}
+.prose-md h1,
+.prose-md h2,
+.prose-md h3,
+.prose-md h4 {
+  color: var(--text);
+  font-weight: 600;
+  margin-top: 1.3em;
+  font-size: 14px;
+}
+.prose-md h1 {
+  font-size: 16px;
+}
+.prose-md ul,
+.prose-md ol {
+  padding-left: 1.3em;
+}
+.prose-md ul {
+  list-style: disc;
+}
+.prose-md ol {
+  list-style: decimal;
+}
+.prose-md li + li {
+  margin-top: 0.25em;
+}
+.prose-md li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -1.3em;
+}
+.prose-md input[type='checkbox'] {
+  accent-color: var(--accent);
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.prose-md a {
+  color: var(--agent);
+  text-decoration: none;
+}
+.prose-md a:hover {
+  text-decoration: underline;
+}
+/* A card number in text reads as a card number: mono, in a quiet pill, like the key on the card. */
+.prose-md a.card-ref,
+a.card-ref {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0 4px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.prose-md a.card-ref:hover,
+a.card-ref:hover {
+  border-color: var(--border-strong);
+  text-decoration: none;
+}
+.prose-md code,
+.prose-md pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.prose-md code {
+  padding: 1px 5px;
+}
+.prose-md pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.prose-md pre code {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.prose-md table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.prose-md th,
+.prose-md td {
+  border: 1px solid var(--border-strong);
+  padding: 5px 8px;
+  text-align: left;
+}
+.prose-md blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 12px;
+}
+.prose-md img {
+  max-width: 100%;
+  border-radius: 8px;
+}
+.prose-comment {
+  font-size: 13px;
+  line-height: 1.6;
+}

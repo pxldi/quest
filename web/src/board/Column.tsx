@@ -1,0 +1,220 @@
+// A board column, as in wusel: status dot, name, count, then a quiet droppable well.
+import { useDroppable } from '@dnd-kit/core'
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import NumberFlow from '@number-flow/react'
+import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useRef, useState } from 'react'
+import type { Card, Category, Column as ColumnT } from '../../../shared/api.ts'
+import { StatusIcon, statusLook } from '@/components/bits'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useT } from '@/lib/i18n'
+import { SortableCard } from './Card'
+
+interface Props {
+  column: ColumnT
+  columns: ColumnT[]
+  keys: string[]
+  cards: Record<string, Card>
+  dragging: boolean
+  isOver: boolean
+  isOrigin: boolean
+  firstPaint: boolean
+  index: number
+  selected: string | null
+  composing: boolean
+  setComposing: (on: boolean) => void
+  onCreate: (columnId: number, title: string) => Promise<void>
+  onOpen: (key: string) => void
+  onMove: (key: string, columnId: number) => void
+  onArchive: (key: string) => void
+  onTrash: (key: string) => void
+  onRename: (column: ColumnT) => void
+  onDelete: (column: ColumnT) => void
+  onCategory: (column: ColumnT, category: Category) => void
+}
+
+export function Column(p: Props) {
+  const t = useT()
+  const { column, keys } = p
+  const look = statusLook(column.name, column.category)
+  const { setNodeRef } = useDroppable({ id: `col:${column.id}`, data: { columnId: column.id } })
+  const highlight = p.dragging && p.isOver && !p.isOrigin
+
+  return (
+    <motion.section
+      initial={p.firstPaint ? { opacity: 0, y: 10 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: p.firstPaint ? p.index * 0.04 : 0 }}
+      className="group/col flex h-full max-w-[360px] min-w-[260px] flex-1 basis-0 flex-col"
+      aria-label={column.name}
+    >
+      <header className="flex h-9 items-center gap-2 px-2.5">
+        <StatusIcon look={look} />
+        <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-fg">{column.name}</span>
+        <span className="flex items-center text-[12px] tabular-nums text-fg-3">
+          <NumberFlow value={keys.length} />
+        </span>
+        <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover/col:opacity-100 focus-within:opacity-100">
+          <button
+            onClick={() => p.setComposing(true)}
+            aria-label={t('board.addCard')}
+            className="grid size-6 place-items-center rounded-md text-fg-3 hover:bg-surface-2 hover:text-fg"
+          >
+            <Plus size={14} />
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button aria-label={column.name} className="grid size-6 place-items-center rounded-md text-fg-3 hover:bg-surface-2 hover:text-fg">
+                <MoreHorizontal size={14} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onSelect={() => p.onRename(column)}>
+                <Pencil /> {t('board.renameColumn')}
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <StatusIcon look={look} /> {t('board.category')}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup value={column.category} onValueChange={(v) => p.onCategory(column, v as Category)}>
+                    {(['todo', 'doing', 'done'] as const).map((c) => (
+                      <DropdownMenuRadioItem key={c} value={c}>
+                        {t(`category.${c}`)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={keys.length > 0} onSelect={() => p.onDelete(column)}>
+                <Trash2 /> {t('board.deleteColumn')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
+      </header>
+
+      <div
+        ref={setNodeRef}
+        className="relative flex-1 overflow-y-auto rounded-xl p-1.5 transition-[background-color,box-shadow] duration-200"
+        style={{
+          background: highlight
+            ? `color-mix(in oklab, ${look.color} 9%, var(--surface-2))`
+            : p.dragging
+              ? 'var(--surface-2)'
+              : 'color-mix(in oklab, var(--surface-2) 55%, transparent)',
+          boxShadow: highlight ? `inset 0 0 0 1px color-mix(in oklab, ${look.color} 45%, transparent)` : 'inset 0 0 0 1px transparent',
+        }}
+      >
+        <SortableContext id={`col:${column.id}`} items={keys} strategy={verticalListSortingStrategy}>
+          <div className="flex min-h-full flex-col gap-1.5">
+            {p.composing && <Composer onDone={() => p.setComposing(false)} onCreate={(title) => p.onCreate(column.id, title)} />}
+            {keys.map((k, i) =>
+              p.cards[k] ? (
+                <SortableCard
+                  key={k}
+                  card={p.cards[k]}
+                  index={i}
+                  firstPaint={p.firstPaint}
+                  selected={p.selected === k}
+                  columns={p.columns}
+                  onOpen={p.onOpen}
+                  onMove={p.onMove}
+                  onArchive={p.onArchive}
+                  onTrash={p.onTrash}
+                />
+              ) : null,
+            )}
+            <AnimatePresence>
+              {keys.length === 0 && !p.composing && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className={[
+                    'flex h-32 flex-col items-center justify-center gap-2.5 rounded-[10px] border border-dashed text-[12px] transition-colors duration-200',
+                    p.dragging ? 'border-line-strong text-fg-2' : 'border-transparent text-fg-3/70',
+                  ].join(' ')}
+                >
+                  <motion.span
+                    animate={p.dragging ? { scale: 1.15, opacity: 1 } : { scale: 1, opacity: 0.5 }}
+                    transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+                    className="inline-flex"
+                  >
+                    <StatusIcon look={look} size={20} />
+                  </motion.span>
+                  {p.dragging ? t('board.dropInto', { name: column.name }) : t(`board.empty.${column.category}`)}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {!p.composing && !p.dragging && (
+              <button
+                onClick={() => p.setComposing(true)}
+                className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] text-fg-3 opacity-0 transition-opacity group-hover/col:opacity-100 hover:bg-surface-2 hover:text-fg focus-visible:opacity-100"
+              >
+                <Plus size={13} /> {t('board.addCard')}
+              </button>
+            )}
+          </div>
+        </SortableContext>
+      </div>
+    </motion.section>
+  )
+}
+
+/** Inline "new card" field at the top of a column. Enter creates and stays open for the next. */
+function Composer({ onCreate, onDone }: { onCreate: (title: string) => Promise<void>; onDone: () => void }) {
+  const t = useT()
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+
+  async function submit() {
+    const v = title.trim()
+    if (!v) return onDone()
+    setBusy(true)
+    try {
+      await onCreate(v)
+      setTitle('')
+    } finally {
+      setBusy(false)
+      ref.current?.focus()
+    }
+  }
+
+  return (
+    <div className="rounded-[10px] border border-[var(--ring)] bg-surface px-3 py-2 shadow-[0_0_0_3px_var(--accent-soft)]">
+      <textarea
+        ref={ref}
+        value={title}
+        readOnly={busy}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            void submit()
+          }
+          if (e.key === 'Escape') onDone()
+        }}
+        onBlur={() => !title.trim() && onDone()}
+        placeholder={t('board.cardTitle')}
+        rows={2}
+        className="field-sizing-content block max-h-40 min-h-[38px] w-full resize-none bg-transparent text-[13px] leading-[1.42] font-[520] text-fg outline-none placeholder:font-normal placeholder:text-fg-3"
+      />
+    </div>
+  )
+}
