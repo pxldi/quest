@@ -21,6 +21,10 @@ const REQUEST_MINUTES = 10
 const CODE_SECONDS = 120
 const REFRESH_PREFIX = 'snr_'
 const MAX_FORM = 64 * 1024
+/** Registered clients nobody has approved yet. Past this the oldest go. */
+const MAX_UNAPPROVED_CLIENTS = 1000
+/** A refresh with the previous token this soon after a rotation is a retry of a lost response. */
+const REUSE_GRACE_SECONDS = 60
 
 export const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'] as const
 const GRANT_TYPES = ['authorization_code', 'refresh_token']
@@ -172,13 +176,20 @@ async function register(db: Db, req: IncomingMessage): Promise<Reply> {
   const rawName = typeof b.client_name === 'string' ? b.client_name : ''
   const name = cleanName(rawName) || new URL(redirectUris[0]).host
 
-  // Clients nobody ever approved are dropped after a day, so open registration cannot pile up rows.
+  // Registration is open to anyone, so the rows it leaves are bounded twice: clients nobody
+  // approved are dropped after a day, and only the newest MAX_UNAPPROVED_CLIENTS of them are kept.
+  // A flood pushes out its own rows; an approved client is never dropped.
   await db.query(`delete from oauth_clients where approved_at is null and created_at < now() - interval '1 day'`)
   const id = `snc_${random(18)}`
   const secret = method === 'none' ? null : `sns_${random(32)}`
   const { rows } = await db.query<ClientRow>(
     'insert into oauth_clients (id, secret_hash, name, redirect_uris) values ($1, $2, $3, $4) returning *',
     [id, secret ? sha256(secret) : null, name, redirectUris],
+  )
+  await db.query(
+    `delete from oauth_clients where approved_at is null
+        and id in (select id from oauth_clients where approved_at is null order by created_at desc, id offset $1)`,
+    [MAX_UNAPPROVED_CLIENTS],
   )
   return {
     status: 201,
@@ -240,7 +251,7 @@ async function authorize(db: Db, config: Config, req: IncomingMessage, url: URL)
   if (resource !== null && !resources(config).has(resource)) return fail('invalid_target', 'Unknown resource')
   if (state !== null && state.length > 2000) return fail('invalid_request', 'state is too long')
 
-  const auth = await authenticate(db, req)
+  const auth = await authenticate(db, config, req)
   if (!auth || auth.kind !== 'session') {
     return { status: 302, headers: { location: `/auth/login?return=${encodeURIComponent(url.pathname + url.search)}` } }
   }
@@ -281,7 +292,16 @@ async function pendingRequest(db: Db, auth: Auth, id: string): Promise<RequestRo
 /** GET /api/v1/oauth/requests/:id */
 export async function getAuthorizationRequest(db: Db, auth: Auth, id: string): Promise<AuthorizationRequest> {
   const r = await pendingRequest(db, auth, id)
-  return { id: r.id, clientName: r.client_name, redirectUri: r.redirect_uri, suggestedName: suggestedName(r) }
+  return {
+    id: r.id,
+    clientName: r.client_name,
+    redirectUri: r.redirect_uri,
+    suggestedName: suggestedName(r),
+    // The page asks "Allow <displayName>?". Anyone can register a client called "claude.ai", so
+    // the question names what the client cannot choose: the host that receives the code.
+    displayName: suggestedName(r),
+    loopback: new URL(r.redirect_uri).protocol === 'http:',
+  }
 }
 
 /**
@@ -342,8 +362,12 @@ async function authenticateClient(db: Db, req: IncomingMessage, form: URLSearchP
     const decoded = Buffer.from(basic[1], 'base64').toString('utf8')
     const i = decoded.indexOf(':')
     if (i < 0) throw new OAuthError('invalid_client', 'Malformed Basic credentials', 401)
-    id = decodeURIComponent(decoded.slice(0, i))
-    secret = decodeURIComponent(decoded.slice(i + 1))
+    try {
+      id = decodeURIComponent(decoded.slice(0, i))
+      secret = decodeURIComponent(decoded.slice(i + 1))
+    } catch {
+      throw new OAuthError('invalid_client', 'Malformed Basic credentials', 401)
+    }
   }
   const client = await clientById(db, id)
   if (!client) throw new OAuthError('invalid_client', 'Unknown client', 401)
@@ -415,12 +439,24 @@ async function token(db: Db, req: IncomingMessage): Promise<Reply> {
     // Rotation: the old refresh token stops working the moment the new pair exists.
     const { rows } = await db.query<{ scope: string | null }>(
       `update oauth_grants set access_hash = $3, access_expires_at = now() + interval '${ACCESS_SECONDS} seconds',
-              refresh_hash = $4, refresh_expires_at = now() + interval '${REFRESH_DAYS} days', last_used_at = now()
+              refresh_hash = $4, refresh_expires_at = now() + interval '${REFRESH_DAYS} days', last_used_at = now(),
+              prev_refresh_hash = refresh_hash, rotated_at = now()
         where refresh_hash = $1 and client_id = $2 and refresh_expires_at > now()
         returning scope`,
       [sha256(refresh), client.id, sha256(pair.access), sha256(pair.refresh)],
     )
-    if (!rows[0]) throw new OAuthError('invalid_grant', 'Unknown, expired or revoked refresh token')
+    if (!rows[0]) {
+      // The token before the last rotation, used again: the app and someone else both hold tokens
+      // of this connection and nothing tells them apart, so it ends for both. Inside the grace
+      // period it is the app repeating a request whose answer it never received.
+      const { rowCount } = await db.query(
+        `delete from oauth_grants where prev_refresh_hash = $1 and client_id = $2
+            and rotated_at < now() - interval '${REUSE_GRACE_SECONDS} seconds'`,
+        [sha256(refresh), client.id],
+      )
+      if (rowCount) console.warn(`oauth: a replaced refresh token of client ${client.id} was used again; the connection was ended`)
+      throw new OAuthError('invalid_grant', 'Unknown, expired or revoked refresh token')
+    }
     return tokenResponse(pair.access, pair.refresh, rows[0].scope)
   }
 

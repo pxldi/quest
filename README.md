@@ -32,6 +32,12 @@ provider must put that claim into the ID token or the userinfo response.
 
 `GET /healthz` answers 200 when the database does.
 
+Run it behind a reverse proxy that terminates TLS. The server sets its own security headers
+(content security policy, no framing, HSTS when `PUBLIC_URL` is https) and bounds what anonymous
+requests can store, but it does not count requests per client: it cannot see the client's address
+behind a proxy. Put a rate limit on `/auth/`, `/oauth/` and `/mcp` at the proxy.
+`docs/security-review.md` lists what was reviewed and what a deployment has to provide.
+
 Coming from Planka: `tools/planka-import/README.md` moves a Planka 2.x board over.
 
 ## Agents and scripts
@@ -92,7 +98,11 @@ The metadata names the host it was fetched from, so a client that starts at `MCP
 uses that host for registration and tokens. The authorization endpoint is always on `PUBLIC_URL`,
 because the session cookie and the OIDC callback live there: the person's browser must reach
 `PUBLIC_URL` to approve an app. Access tokens (`sna_...`) last one hour. Refresh tokens (`snr_...`)
-last 30 days and change on every use; the old one stops working at once.
+last 30 days and change on every use; the old one stops working at once. If a replaced refresh
+token shows up again more than a minute after it was replaced, two parties hold tokens of one
+connection, so the server ends the connection and the app has to log in again. A WebSocket opened
+with an access token closes with code 4401 when that token expires or is replaced: refresh, then
+reconnect with `since`.
 
 Redirect URIs must be `https`, or `http` on `127.0.0.1`, `localhost` or `[::1]`. A loopback
 redirect URI matches with any port, so a desktop app registers once and listens on whatever port

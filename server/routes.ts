@@ -51,6 +51,7 @@ import {
   columnById,
   columnsOf,
   insertAt,
+  isMember,
   KEY_RE,
   labels,
   members,
@@ -139,6 +140,17 @@ async function siblings(tx: Q, card: { parent_id: number | null; column_id: numb
 /** Takes a card out of its list and closes the gap. */
 async function compact(tx: Q, card: { id: number; parent_id: number | null; column_id: number }): Promise<void> {
   await writeOrder(tx, 'cards', (await siblings(tx, card)).filter((id) => id !== card.id))
+}
+
+/**
+ * The card a comment, attachment or checklist hangs on, if the caller may see it. These objects are
+ * addressed by a bare id, so an id from someone else's project must answer exactly like one that
+ * does not exist: `missing` is the message for both.
+ */
+async function cardOf(tx: Q, auth: Auth, cardId: number | undefined, missing: string): Promise<CardRow> {
+  const card = cardId === undefined ? undefined : (await cardRows(tx, 'c.id = $1', [cardId]))[0]
+  if (!card || !(await isMember(tx, auth.user.id, card.project_id))) throw notFound(missing)
+  return card
 }
 
 export function apiRoutes(): Router<Ctx> {
@@ -623,9 +635,7 @@ export function apiRoutes(): Router<Ctx> {
 
   async function ownComment(tx: Q, auth: Auth, id: number): Promise<{ row: CommentRow; card: CardRow; comment: Comment }> {
     const row = (await tx.query<CommentRow>('select * from comments where id = $1', [id])).rows[0]
-    if (!row) throw notFound(`No comment ${id}`)
-    const [card] = await cardRows(tx, 'c.id = $1', [row.card_id])
-    await projectByKey(tx, auth.user.id, card.project_key)
+    const card = await cardOf(tx, auth, row?.card_id, `No comment ${id}`)
     if (row.author_id !== auth.user.id) throw forbidden('Only the author can change a comment')
     const who = await people(tx, [row.author_id])
     return { row, card, comment: toComment(row, `${card.project_key}-${card.number}`, who) }
@@ -780,9 +790,7 @@ export function apiRoutes(): Router<Ctx> {
 
   async function attachmentFor(tx: Q, auth: Auth, id: number): Promise<{ row: AttachmentRow; card: CardRow }> {
     const row = (await tx.query<AttachmentRow>('select * from attachments where id = $1', [id])).rows[0]
-    if (!row) throw notFound(`No attachment ${id}`)
-    const [card] = await cardRows(tx, 'c.id = $1', [row.card_id])
-    await projectByKey(tx, auth.user.id, card.project_key)
+    const card = await cardOf(tx, auth, row?.card_id, `No attachment ${id}`)
     return { row, card }
   }
 
@@ -823,11 +831,9 @@ export function apiRoutes(): Router<Ctx> {
 
   // --- checklists -----------------------------------------------------------------------------
 
-  async function checklistFor(tx: Q, auth: Auth, id: number): Promise<{ card: CardRow; listId: number }> {
+  async function checklistFor(tx: Q, auth: Auth, id: number, missing = `No checklist ${id}`): Promise<{ card: CardRow; listId: number }> {
     const row = (await tx.query<{ id: number; card_id: number }>('select id, card_id from checklists where id = $1', [id])).rows[0]
-    if (!row) throw notFound(`No checklist ${id}`)
-    const [card] = await cardRows(tx, 'c.id = $1', [row.card_id])
-    await projectByKey(tx, auth.user.id, card.project_key)
+    const card = await cardOf(tx, auth, row?.card_id, missing)
     await tx.query('select id from cards where id = $1 for update', [card.id])
     return { card, listId: row.id }
   }
@@ -835,7 +841,7 @@ export function apiRoutes(): Router<Ctx> {
   async function itemFor(tx: Q, auth: Auth, id: number): Promise<{ card: CardRow; listId: number; itemId: number }> {
     const row = (await tx.query<{ id: number; checklist_id: number }>('select id, checklist_id from checklist_items where id = $1', [id])).rows[0]
     if (!row) throw notFound(`No checklist item ${id}`)
-    return { ...(await checklistFor(tx, auth, row.checklist_id)), itemId: row.id }
+    return { ...(await checklistFor(tx, auth, row.checklist_id, `No checklist item ${id}`)), itemId: row.id }
   }
 
   async function emitChecklist(tx: pg.PoolClient, after: After, bus: Bus, auth: Auth, card: CardRow, listId: number, type: 'checklist.created' | 'checklist.updated') {

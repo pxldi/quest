@@ -252,6 +252,8 @@ const en = {
 
   'consent.title': 'Allow {name} to use schnipsel?',
   'consent.body': '{name} will act as you in every project you are a member of: read cards, create and change them, comment and move them. Everything it does is marked with the name below. You can revoke it under Settings.',
+  'consent.selfNamed': 'It calls itself “{name}”. Anyone can register any name; what you approve is {host}.',
+  'consent.loopback': 'An app on this computer. Approve only if you started this from the app yourself.',
   'consent.name': 'Name of this connection',
   'consent.nameHint': 'Shown as “via” on everything the app does.',
   'consent.allow': 'Allow',
@@ -529,6 +531,8 @@ const de: Record<MessageKey, string> = {
 
   'consent.title': '{name} Zugriff auf schnipsel erlauben?',
   'consent.body': '{name} handelt in deinem Namen in allen Projekten, in denen du Mitglied bist: Karten lesen, anlegen und ändern, kommentieren und verschieben. Alles, was es tut, trägt den Namen unten. Du kannst den Zugriff in den Einstellungen widerrufen.',
+  'consent.selfNamed': 'Sie nennt sich „{name}“. Jeder kann jeden Namen registrieren; du erlaubst {host}.',
+  'consent.loopback': 'Eine App auf diesem Rechner. Erlaube nur, wenn du das selbst in der App gestartet hast.',
   'consent.name': 'Name dieser Verbindung',
   'consent.nameHint': 'Erscheint als „via“ bei allem, was die App tut.',
   'consent.allow': 'Erlauben',

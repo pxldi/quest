@@ -24,6 +24,8 @@ export interface Config {
   webDir: string
   /** Writable directory for attachments (a volume in production). */
   dataDir: string
+  /** How often an open /live socket is pinged and its credential checked again. */
+  liveCheckMs: number
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -48,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     oidc,
     webDir: env.WEB_DIR ?? new URL('../dist/web', import.meta.url).pathname,
     dataDir: resolve(env.DATA_DIR ?? 'data'),
+    liveCheckMs: 30_000,
   }
 }
 
@@ -72,6 +75,39 @@ export function originAllowed(config: Config, origin: string | undefined): boole
     }
   }
   return false
+}
+
+/**
+ * Headers every response carries. The policy lets a page load scripts, styles and fonts from this
+ * site only, so markup that slipped past the markdown renderer could not run or fetch anything.
+ * Styles allow inline because the UI libraries write <style> elements at run time. Images allow
+ * https for avatars from the identity provider; markdown itself shows only attachments.
+ * A response that sets its own policy (attachment bytes) replaces this one.
+ */
+export function securityHeaders(config: Config): Record<string, string> {
+  const site = new URL(config.publicUrl)
+  // Safari matches a WebSocket against 'self' only since 15.4; naming the origin covers the rest.
+  const ws = `${site.protocol === 'https:' ? 'wss' : 'ws'}://${site.host}`
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${ws}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ')
+  const headers: Record<string, string> = {
+    'content-security-policy': policy,
+    'x-frame-options': 'DENY',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'same-origin',
+  }
+  if (site.protocol === 'https:') headers['strict-transport-security'] = 'max-age=31536000'
+  return headers
 }
 
 /**

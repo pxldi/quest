@@ -2,6 +2,7 @@ import { KeyRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { inputClass, PrimaryButton } from '@/components/bits'
 import { useT } from '@/lib/i18n'
+import { safeLocalPath } from '../../../shared/urls.ts'
 import { Wordmark } from '../App'
 
 interface Info {
@@ -17,7 +18,7 @@ export function Login() {
   const params = new URLSearchParams(location.search)
   const error = params.get('error')
   // Where to go after logging in: the page that sent us here.
-  const back = location.pathname === '/login' ? (params.get('return') ?? '/') : location.pathname + location.search
+  const back = safeLocalPath(location.pathname === '/login' ? params.get('return') : location.pathname + location.search)
 
   useEffect(() => {
     void fetch('/auth/info').then((r) => r.json()).then(setInfo)
