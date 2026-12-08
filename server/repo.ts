@@ -1,5 +1,6 @@
 // Reads and the row -> API object mapping. Writes live in routes.ts, inside transactions.
 import type pg from 'pg'
+import { statusOf } from '../shared/api.ts'
 import type { Attachment, Board, Card, CardDetail, Category, Checklist, Column, Comment, Link, Person, Priority, Project, ProjectWithBoards } from '../shared/api.ts'
 import { toPerson, type UserRow } from './auth.ts'
 import type { Db } from './db.ts'
@@ -29,6 +30,8 @@ export interface ColumnRow {
   board_id: number
   name: string
   category: Category
+  /** Null on columns written by older images; statusOf reads it. */
+  status: string | null
   position: number
 }
 
@@ -55,6 +58,7 @@ export interface CardRow {
   // joined
   project_key: string
   category: Category
+  column_status: string | null
   parent_number: number | null
   sub_total: number
   sub_done: number
@@ -82,7 +86,14 @@ export const toProject = (r: ProjectRow): Project => ({
 
 export const toBoard = (r: BoardRow, projectKey: string): Board => ({ id: r.id, projectKey, name: r.name, position: r.position })
 
-export const toColumn = (r: ColumnRow): Column => ({ id: r.id, boardId: r.board_id, name: r.name, category: r.category, position: r.position })
+export const toColumn = (r: ColumnRow): Column => ({
+  id: r.id,
+  boardId: r.board_id,
+  name: r.name,
+  category: r.category,
+  status: statusOf(r.category, r.status),
+  position: r.position,
+})
 
 // --- access -------------------------------------------------------------------------------------
 
@@ -124,12 +135,22 @@ export async function isMember(db: Q, userId: number, projectId: number): Promis
   return !!(await db.query('select 1 from project_members where project_id = $1 and user_id = $2', [projectId, userId])).rowCount
 }
 
+/**
+ * The column a status or category names. For a category, the column whose status has the
+ * category's name comes first, so "todo" skips a Backlog column left of To do.
+ */
+export function pickColumn<C extends ColumnRow>(cols: C[], want: { status?: string; category?: Category }): C | undefined {
+  if (want.status) return cols.find((c) => statusOf(c.category, c.status) === want.status)
+  if (want.category) return cols.find((c) => statusOf(c.category, c.status) === want.category) ?? cols.find((c) => c.category === want.category)
+  return undefined
+}
+
 export async function columnsOf(db: Q, boardId: number): Promise<ColumnRow[]> {
   return (await db.query<ColumnRow>('select * from columns where board_id = $1 order by position, id', [boardId])).rows
 }
 
 const CARD_SELECT = `
-  select c.*, p.key as project_key, col.category, par.number as parent_number,
+  select c.*, p.key as project_key, col.category, col.status as column_status, par.number as parent_number,
          (select count(*) from cards s where s.parent_id = c.id and s.archived_at is null and s.trashed_at is null) as sub_total,
          (select count(*) from cards s join columns sc on sc.id = s.column_id
            where s.parent_id = c.id and s.archived_at is null and s.trashed_at is null and sc.category = 'done') as sub_done,
@@ -219,6 +240,7 @@ export async function toCards(db: Q, rows: CardRow[]): Promise<Card[]> {
       boardId: r.board_id,
       columnId: r.column_id,
       category: r.category,
+      status: statusOf(r.category, r.column_status),
       position: r.position,
       title: r.title,
       description: r.description,
@@ -253,7 +275,7 @@ export async function cardDetail(db: Q, row: CardRow, userId: number): Promise<C
   let parent: CardDetail['parent'] = null
   if (row.parent_id) {
     const [p] = await cardRows(db, 'c.id = $1', [row.parent_id])
-    if (p) parent = { key: `${p.project_key}-${p.number}`, title: p.title, category: p.category }
+    if (p) parent = { key: `${p.project_key}-${p.number}`, title: p.title, category: p.category, status: statusOf(p.category, p.column_status) }
   }
   const children = await toCards(db, await cardRows(db, `c.parent_id = $1 and ${ACTIVE('c')}`, [row.id]))
   const followerRows = (await db.query<UserRow>('select u.* from card_followers f join users u on u.id = f.user_id where f.card_id = $1 order by u.name, u.id', [row.id])).rows

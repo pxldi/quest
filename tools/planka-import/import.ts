@@ -115,7 +115,7 @@ export async function runImport(plan: Plan, o: ImportOptions): Promise<ImportRes
           await record(p.actor, btarget, b.createdAt, { type: 'board.created', board: toBoard(board, project.key) })
           for (const c of b.columns) {
             const col = (await tx.query<ColumnRow>(
-              'insert into columns (board_id, name, category, position) values ($1, $2, $3, $4) returning *',
+              'insert into columns (board_id, name, category, status, position) values ($1, $2, $3, $3, $4) returning *',
               [board.id, c.name, c.category, c.position],
             )).rows[0]
             columnIds.set(c.plankaId, col.id)

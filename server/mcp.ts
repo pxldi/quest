@@ -7,6 +7,7 @@ import {
   API_BASE,
   LINK_KINDS,
   PRIORITIES,
+  STATUS_IDS,
   type BoardSnapshot,
   type Card,
   type CardDetail,
@@ -27,7 +28,8 @@ const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05
 const VERSION = process.env.npm_package_version ?? '0.1.0'
 
 const INSTRUCTIONS = `schnipsel is a kanban board. Cards have keys like SN-12 (project key, number). Projects hold boards,
-boards hold columns, each column is in a category: todo, doing or done. Start with \`boards\` to see the
+boards hold columns, each column is in a category: todo, doing or done. A column also has a finer status
+(${STATUS_IDS.join(', ')}) that belongs to one category. Start with \`boards\` to see the
 projects and boards, or \`search\`. Everything you change is recorded under the person who connected
 you, marked with this connection's name.`
 
@@ -180,9 +182,9 @@ function argList(a: Record<string, unknown>, k: string): (string | number)[] | u
 
 const who = (p: Person | null | undefined) => (p ? `@${p.username}` : 'nobody')
 
-/** One line per card: `SN-12 [doing] Title · @alice · high · #bug · due 2026-12-24`. */
+/** One line per card, with the column's status: `SN-12 [doing] Title · @alice · high · #bug · due 2026-12-24`. */
 function cardLine(c: Card): string {
-  const bits = [`${c.key} [${c.category}] ${c.title}`]
+  const bits = [`${c.key} [${c.status ?? c.category}] ${c.title}`]
   if (c.assignee) bits.push(who(c.assignee))
   if (c.priority) bits.push(c.priority)
   if (c.labels.length) bits.push(c.labels.map((l) => `#${l}`).join(' '))
@@ -200,8 +202,11 @@ function checklistText(l: Checklist): string {
   return lines.join('\n')
 }
 
+/** `review, doing` for a status finer than its category, else just `doing`. */
+const stateText = (c: Column) => (c.status && c.status !== c.category ? `${c.status}, ${c.category}` : c.category)
+
 function columnsText(cols: Column[]): string {
-  return cols.map((c) => `${c.name} (${c.category}, column ${c.id})`).join(', ')
+  return cols.map((c) => `${c.name} (${stateText(c)}, column ${c.id})`).join(', ')
 }
 
 // --- shared lookups -----------------------------------------------------------------------------
@@ -210,7 +215,10 @@ async function snapshot(api: Api, boardId: number): Promise<BoardSnapshot> {
   return api.call<BoardSnapshot>('GET', `/boards/${boardId}`)
 }
 
-/** A column by id, by name (case-insensitive) or by category, for a tool argument. */
+/**
+ * A column by id, by name (case-insensitive), by status or by category, for a tool argument. For a
+ * category the column whose status has the category's name wins, as in POST /cards/:key/move.
+ */
 function pickColumn(cols: Column[], want: string | number): Column {
   if (typeof want === 'number' || /^\d+$/.test(want)) {
     const c = cols.find((x) => x.id === Number(want))
@@ -219,8 +227,10 @@ function pickColumn(cols: Column[], want: string | number): Column {
   const w = String(want).trim().toLowerCase()
   const byName = cols.filter((c) => c.name.toLowerCase() === w)
   if (byName.length === 1) return byName[0]
-  const byCategory = cols.filter((c) => c.category === w)
-  if (byCategory.length >= 1) return byCategory[0]
+  const byStatus = cols.find((c) => c.status === w)
+  if (byStatus) return byStatus
+  const byCategory = cols.find((c) => c.category === w)
+  if (byCategory) return byCategory
   throw new ToolError(`No column "${want}" on this board. Columns: ${columnsText(cols)}`)
 }
 
@@ -280,7 +290,7 @@ export const TOOLS: Tool[] = [
       const out = [`${s.project.key} ${s.project.name} / board ${s.board.id}: ${s.board.name}`]
       for (const col of s.columns) {
         const cards = s.cards.filter((c) => c.columnId === col.id)
-        out.push('', `## ${col.name} (${col.category}, column ${col.id}): ${cards.length} card${cards.length === 1 ? '' : 's'}`)
+        out.push('', `## ${col.name} (${stateText(col)}, column ${col.id}): ${cards.length} card${cards.length === 1 ? '' : 's'}`)
         for (const c of cards) {
           out.push(cardLine(c))
           for (const sub of s.subtasks.filter((x) => x.parentKey === c.key)) out.push(`  ↳ ${cardLine(sub)}`)
@@ -356,7 +366,7 @@ export const TOOLS: Tool[] = [
     name: 'create_card',
     title: 'Create a card',
     description:
-      'Creates a card on a board (board id, or project key for its first board) or a sub-task (parent). Column is a name, an id or a category (todo, doing, done); default is the first column.',
+      `Creates a card on a board (board id, or project key for its first board) or a sub-task (parent). Column is a name, an id, a status (${STATUS_IDS.join(', ')}) or a category (todo, doing, done); default is the first column.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -364,7 +374,7 @@ export const TOOLS: Tool[] = [
         project: { type: 'string', description: 'Project key; the card goes on its first board unless board is set' },
         board: { type: 'integer', description: 'Board id' },
         parent: { type: 'string', description: 'Key of the card this becomes a sub-task of' },
-        column: { type: 'string', description: 'Column name, id, or category' },
+        column: { type: 'string', description: 'Column name, id, status, or category' },
         description: { type: 'string', description: 'Markdown' },
         priority: { type: 'string', enum: PRIORITIES },
         labels: { type: 'array', items: { type: 'string' } },
@@ -451,10 +461,10 @@ export const TOOLS: Tool[] = [
   {
     name: 'move_card',
     title: 'Move a card',
-    description: 'Moves a card to another column of its board: a column name, id, or category (todo, doing, done). position is the 0-based index in the column; default is the end.',
+    description: `Moves a card to another column of its board: a column name, id, status (${STATUS_IDS.join(', ')}) or category (todo, doing, done). position is the 0-based index in the column; default is the end.`,
     inputSchema: {
       type: 'object',
-      properties: { key: keyProp, column: { type: 'string', description: 'Column name, id, or category' }, position: { type: 'integer', minimum: 0 } },
+      properties: { key: keyProp, column: { type: 'string', description: 'Column name, id, status, or category' }, position: { type: 'integer', minimum: 0 } },
       required: ['key', 'column'],
     },
     annotations: WRITE,
@@ -469,7 +479,7 @@ export const TOOLS: Tool[] = [
       const moved = await api.call<CardDetail>('POST', `/cards/${enc(key)}/move`, {
         body: { columnId: column.id, position: typeof a.position === 'number' ? a.position : undefined },
       })
-      return `Moved ${moved.key} from ${from?.name ?? card.category} to ${column.name} (${column.category}).`
+      return `Moved ${moved.key} from ${from?.name ?? card.category} to ${column.name} (${stateText(column)}).`
     },
   },
   {

@@ -16,6 +16,28 @@ export const API_BASE = '/api/v1'
 export type Category = 'todo' | 'doing' | 'done'
 export const CATEGORIES: readonly Category[] = ['todo', 'doing', 'done']
 
+/**
+ * A column's status: a finer state than its category. Every status belongs to one category, and a
+ * column's category always follows its status. The three category names are statuses too, so a
+ * client that only knows categories keeps working. The list can grow: a client shows a status it
+ * does not know by its category.
+ */
+export type ColumnStatus = 'backlog' | 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'cancelled'
+export const STATUSES: Readonly<Record<ColumnStatus, { category: Category }>> = {
+  backlog: { category: 'todo' },
+  todo: { category: 'todo' },
+  doing: { category: 'doing' },
+  review: { category: 'doing' },
+  blocked: { category: 'doing' },
+  done: { category: 'done' },
+  cancelled: { category: 'done' },
+}
+export const STATUS_IDS = Object.keys(STATUSES) as ColumnStatus[]
+
+/** The status a column has when only its category is known. */
+export const statusOf = (category: Category, status?: string | null): ColumnStatus =>
+  status && status in STATUSES && STATUSES[status as ColumnStatus].category === category ? (status as ColumnStatus) : category
+
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
 export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high', 'urgent']
 
@@ -164,8 +186,8 @@ export interface Board {
 
 export interface CreateBoardRequest {
   name: string
-  /** Defaults to To do (todo), In progress (doing), Done (done). */
-  columns?: { name: string; category: Category }[]
+  /** Defaults to To do (todo), In progress (doing), Done (done). Each column needs category or status. */
+  columns?: { name: string; category?: Category; status?: ColumnStatus }[]
 }
 
 export interface UpdateBoardRequest {
@@ -179,20 +201,29 @@ export interface Column {
   boardId: number
   name: string
   category: Category
+  /** Added in 0.3.0. Its category is always `category`. */
+  status: ColumnStatus
   /** 0-based, left to right. */
   position: number
 }
 
+/** Give category, status, or both (they must agree). Category alone gives the status of the same name. */
 export interface CreateColumnRequest {
   name: string
-  category: Category
+  category?: Category
+  status?: ColumnStatus
   /** 0-based index; omitted means rightmost. */
   position?: number
 }
 
+/**
+ * status sets the category with it. category alone keeps the status if it belongs to that
+ * category, else the status becomes the category's own.
+ */
 export interface UpdateColumnRequest {
   name?: string
   category?: Category
+  status?: ColumnStatus
   /** 0-based index; the other columns shift. */
   position?: number
 }
@@ -222,6 +253,8 @@ export interface Card {
   columnId: number
   /** The column's category, so a client needs no column lookup to tell open from done. */
   category: Category
+  /** The column's status (added in 0.3.0). */
+  status: ColumnStatus
   /** Top-level card: 0-based index in its column. Sub-task: 0-based index among its parent's sub-tasks. */
   position: number
   title: string
@@ -261,7 +294,7 @@ export interface Cover {
 
 /** GET /cards/:key */
 export interface CardDetail extends Card {
-  parent: { key: string; title: string; category: Category } | null
+  parent: { key: string; title: string; category: Category; status: ColumnStatus } | null
   /** Sub-tasks, ordered by position. */
   children: Card[]
   attachments: Attachment[]
@@ -308,13 +341,15 @@ export interface UpdateCardRequest {
 }
 
 /**
- * POST /cards/:key/move. Give columnId, or category to move to the first column of that category
- * on the card's board ("move SN-12 to done" without knowing the board). The column must be on the
- * card's board.
+ * POST /cards/:key/move. Give columnId, or status or category to move to a column of that status or
+ * category on the card's board ("move SN-12 to done" without knowing the board). For a category the
+ * column whose status has the category's name wins, then the leftmost of the category. The column
+ * must be on the card's board.
  */
 export interface MoveCardRequest {
   columnId?: number
   category?: Category
+  status?: ColumnStatus
   /** 0-based index among the target column's cards after the move; omitted means last. */
   position?: number
 }
@@ -457,12 +492,15 @@ export interface ColumnRef {
   id: number
   name: string
   category: Category
+  status: ColumnStatus
 }
 
 /**
  * What happened. `card.*` payloads carry the card as it is after the change. Other events on a
  * card (comment, link, attachment, checklist) can change what the card shows (counts, cover)
  * without carrying the card: a client that shows the card fetches GET /cards/:key again.
+ * Events are replayed as they were stored: one from before 0.3.0 carries columns, cards and
+ * column refs without `status`.
  */
 export type EventPayload =
   | { type: 'project.created'; project: Project }

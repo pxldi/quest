@@ -699,6 +699,13 @@ components:
 
   schemas:
     Category: { type: string, enum: [todo, doing, done] }
+    ColumnStatus:
+      type: string
+      enum: [backlog, todo, doing, review, blocked, done, cancelled]
+      description: >-
+        A column's status, finer than its category. backlog and todo are in todo; doing, review and
+        blocked in doing; done and cancelled in done. The list can grow: show an unknown status by its
+        category.
     Priority: { type: string, enum: [low, medium, high, urgent] }
     LinkKind: { type: string, enum: [branch, pr, session, url] }
     Timestamp: { type: string, format: date-time }
@@ -848,10 +855,12 @@ components:
           minItems: 1
           items:
             type: object
-            required: [name, category]
+            required: [name]
+            description: Give category, status, or both (they must agree).
             properties:
               name: { type: string }
               category: { $ref: '#/components/schemas/Category' }
+              status: { $ref: '#/components/schemas/ColumnStatus' }
 
     UpdateBoardRequest:
       type: object
@@ -861,27 +870,34 @@ components:
 
     Column:
       type: object
-      required: [id, boardId, name, category, position]
+      required: [id, boardId, name, category, status, position]
       properties:
         id: { type: integer }
         boardId: { type: integer }
         name: { type: string }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/ColumnStatus' }
         position: { type: integer }
 
     CreateColumnRequest:
       type: object
-      required: [name, category]
+      required: [name]
+      description: Give category, status, or both (they must agree). Category alone gives the status of the same name.
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/ColumnStatus' }
         position: { type: integer, minimum: 0 }
 
     UpdateColumnRequest:
       type: object
+      description: >-
+        status sets the category with it. category alone keeps the status if it belongs to that
+        category, else the status becomes the category's own.
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/ColumnStatus' }
         position: { type: integer, minimum: 0 }
 
     Link:
@@ -900,7 +916,7 @@ components:
 
     Card:
       type: object
-      required: [key, number, projectKey, boardId, columnId, category, position, title, description, priority, labels, assignee, due, parentKey, subtasks, checklist, commentCount, attachmentCount, cover, links, createdBy, createdAt, updatedAt, archived, trashed]
+      required: [key, number, projectKey, boardId, columnId, category, status, position, title, description, priority, labels, assignee, due, parentKey, subtasks, checklist, commentCount, attachmentCount, cover, links, createdBy, createdAt, updatedAt, archived, trashed]
       properties:
         key: { type: string, example: SN-12 }
         number: { type: integer }
@@ -908,6 +924,7 @@ components:
         boardId: { type: integer }
         columnId: { type: integer }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/ColumnStatus' }
         position: { type: integer, description: "Top-level card: index in its column. Sub-task: index among its parent's sub-tasks (0-based)" }
         title: { type: string }
         description: { type: string, description: Markdown }
@@ -957,11 +974,12 @@ components:
             parent:
               oneOf:
                 - type: object
-                  required: [key, title, category]
+                  required: [key, title, category, status]
                   properties:
                     key: { type: string }
                     title: { type: string }
                     category: { $ref: '#/components/schemas/Category' }
+                    status: { $ref: '#/components/schemas/ColumnStatus' }
                 - { type: 'null' }
             children: { type: array, items: { $ref: '#/components/schemas/Card' } }
             attachments: { type: array, items: { $ref: '#/components/schemas/Attachment' } }
@@ -1000,10 +1018,14 @@ components:
 
     MoveCardRequest:
       type: object
-      description: Give columnId, or category to use the first column of that category on the card's board.
+      description: >-
+        Give columnId, or status or category to use a column of that status or category on the card's
+        board. For a category the column whose status has the category's name wins, then the leftmost
+        of the category.
       properties:
         columnId: { type: integer }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/ColumnStatus' }
         position: { type: integer, minimum: 0, description: 0-based index in the target column after the move; omitted means last }
 
     BoardSnapshot:
@@ -1055,11 +1077,12 @@ components:
 
     ColumnRef:
       type: object
-      required: [id, name, category]
+      required: [id, name, category, status]
       properties:
         id: { type: integer }
         name: { type: string }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/ColumnStatus' }
 
     FieldChange:
       type: object
@@ -1080,6 +1103,8 @@ components:
         attachment.added/removed `{ attachment }`, checklist.created/updated/deleted `{ checklist }`.
         Events on a card that do not carry the card can still change what it shows (counts, cover):
         a client that shows the card fetches `GET /cards/{key}` again.
+        Events are replayed as stored: one from before 0.3.0 carries columns, cards and column refs
+        without `status`.
       type: object
       required: [id, at, actor, via, projectKey, boardId, cardKey, type]
       properties:

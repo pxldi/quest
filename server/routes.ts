@@ -5,6 +5,10 @@ import {
   CATEGORIES,
   LINK_KINDS,
   PRIORITIES,
+  STATUS_IDS,
+  STATUSES,
+  statusOf,
+  type ColumnStatus,
   type BoardSnapshot,
   type Card,
   type CardField,
@@ -51,6 +55,7 @@ import {
   columnById,
   columnsOf,
   insertAt,
+  pickColumn,
   isMember,
   KEY_RE,
   labels,
@@ -119,7 +124,23 @@ async function requireMember(tx: Q, projectId: number, userId: number): Promise<
 
 async function columnRef(tx: Q, id: number) {
   const c = (await tx.query<ColumnRow>('select * from columns where id = $1', [id])).rows[0]
-  return { id: c.id, name: c.name, category: c.category }
+  return refOf(c)
+}
+
+const refOf = (c: ColumnRow) => ({ id: c.id, name: c.name, category: c.category, status: statusOf(c.category, c.status) })
+
+/**
+ * A column's category and status from a body that may carry either or both. status decides the
+ * category. category alone keeps the current status if it belongs to that category, so a client
+ * that knows only categories cannot turn a Review column into a plain "doing" one by saving it.
+ */
+function columnState(b: Body, current?: ColumnRow): { category: Category; status: ColumnStatus } | undefined {
+  const status = oneOf(b, 'status', STATUS_IDS)
+  const category = oneOf(b, 'category', CATEGORIES)
+  if (status && category && STATUSES[status].category !== category) throw badRequest(`status ${status} belongs to category ${STATUSES[status].category}, not ${category}`)
+  if (status) return { status, category: STATUSES[status].category }
+  if (category) return { category, status: statusOf(category, current?.status) }
+  return undefined
 }
 
 async function reloadCard(tx: Q, id: number): Promise<CardRow> {
@@ -296,19 +317,19 @@ export function apiRoutes(): Router<Ctx> {
     const b = await body(req)
     const name = str(b, 'name', { min: 1, max: 200 })
     if (!name) throw badRequest('name is required')
-    let cols: { name: string; category: Category }[] = [
-      { name: 'To do', category: 'todo' },
-      { name: 'In progress', category: 'doing' },
-      { name: 'Done', category: 'done' },
+    let cols: { name: string; category: Category; status: ColumnStatus }[] = [
+      { name: 'To do', category: 'todo', status: 'todo' },
+      { name: 'In progress', category: 'doing', status: 'doing' },
+      { name: 'Done', category: 'done', status: 'done' },
     ]
     if (b.columns !== undefined) {
       if (!Array.isArray(b.columns) || !b.columns.length) throw badRequest('columns must be a non-empty array')
       cols = b.columns.map((c) => {
         const o = asObject(c)
         const n = str(o, 'name', { min: 1, max: 100 })
-        const category = oneOf(o, 'category', CATEGORIES)
-        if (!n || !category) throw badRequest('each column needs name and category')
-        return { name: n, category }
+        const state = columnState(o)
+        if (!n || !state) throw badRequest('each column needs name and category or status')
+        return { name: n, ...state }
       })
     }
     const boardId = await withTx(db, async (tx, after) => {
@@ -321,7 +342,9 @@ export function apiRoutes(): Router<Ctx> {
       const board = rows[0]
       await emit(tx, after, bus, auth, { projectId: p.id, projectKey: p.key, boardId: board.id }, { type: 'board.created', board: toBoard(board, p.key) })
       for (const [i, c] of cols.entries()) {
-        const col = (await tx.query<ColumnRow>('insert into columns (board_id, name, category, position) values ($1, $2, $3, $4) returning *', [board.id, c.name, c.category, i])).rows[0]
+        const col = (
+          await tx.query<ColumnRow>('insert into columns (board_id, name, category, status, position) values ($1, $2, $3, $4, $5) returning *', [board.id, c.name, c.category, c.status, i])
+        ).rows[0]
         await emit(tx, after, bus, auth, { projectId: p.id, projectKey: p.key, boardId: board.id }, { type: 'column.created', column: toColumn(col) })
       }
       return board.id
@@ -366,14 +389,22 @@ export function apiRoutes(): Router<Ctx> {
   r.post('/boards/:id/columns', async (req, { db, bus, auth }) => {
     const b = await body(req)
     const name = str(b, 'name', { min: 1, max: 100 })
-    const category = oneOf(b, 'category', CATEGORIES)
+    const state = columnState(b)
     const position = int(b, 'position', { min: 0 })
-    if (!name || !category) throw badRequest('name and category are required')
+    if (!name || !state) throw badRequest('name and category or status are required')
     return withTx(db, async (tx, after) => {
       const { board, project } = await boardById(tx, auth.user.id, pathInt(req.params.id, 'board'))
       await lockBoard(tx, board.id)
       const before = await columnsOf(tx, board.id)
-      const col = (await tx.query<ColumnRow>('insert into columns (board_id, name, category, position) values ($1, $2, $3, $4) returning *', [board.id, name, category, before.length])).rows[0]
+      const col = (
+        await tx.query<ColumnRow>('insert into columns (board_id, name, category, status, position) values ($1, $2, $3, $4, $5) returning *', [
+          board.id,
+          name,
+          state.category,
+          state.status,
+          before.length,
+        ])
+      ).rows[0]
       await writeOrder(tx, 'columns', insertAt(before.map((c) => c.id), col.id, position))
       const row = (await tx.query<ColumnRow>('select * from columns where id = $1', [col.id])).rows[0]
       await emit(tx, after, bus, auth, { projectId: project.id, projectKey: project.key, boardId: board.id }, { type: 'column.created', column: toColumn(row) })
@@ -384,12 +415,20 @@ export function apiRoutes(): Router<Ctx> {
   r.patch('/columns/:id', async (req, { db, bus, auth }) => {
     const b = await body(req)
     const name = str(b, 'name', { min: 1, max: 100 })
-    const category = oneOf(b, 'category', CATEGORIES)
+    // Validated before the transaction; columnState runs again below against the current row.
+    columnState(b)
     const position = int(b, 'position', { min: 0 })
     return withTx(db, async (tx, after) => {
-      const { column, board, project } = await columnById(tx, auth.user.id, pathInt(req.params.id, 'column'))
+      const { column: found, board, project } = await columnById(tx, auth.user.id, pathInt(req.params.id, 'column'))
       await lockBoard(tx, board.id)
-      await tx.query('update columns set name = coalesce($2, name), category = coalesce($3, category) where id = $1', [column.id, name ?? null, category ?? null])
+      const column = (await tx.query<ColumnRow>('select * from columns where id = $1', [found.id])).rows[0]
+      const state = columnState(b, column)
+      await tx.query('update columns set name = coalesce($2, name), category = coalesce($3, category), status = coalesce($4, status) where id = $1', [
+        column.id,
+        name ?? null,
+        state?.category ?? null,
+        state?.status ?? null,
+      ])
       if (position !== undefined) {
         await writeOrder(tx, 'columns', insertAt((await columnsOf(tx, board.id)).map((c) => c.id), column.id, position))
       }
@@ -446,7 +485,7 @@ export function apiRoutes(): Router<Ctx> {
         column = cols.find((c) => c.id === columnId)
         if (!column) throw badRequest(`Column ${columnId} is not on board ${board.id}`)
       } else {
-        column = parent ? (cols.find((c) => c.category === 'todo') ?? cols[0]) : cols[0]
+        column = parent ? (pickColumn(cols, { category: 'todo' }) ?? cols[0]) : cols[0]
       }
       if (assigneeId !== null) await requireMember(tx, project.id, assigneeId)
 
@@ -573,16 +612,17 @@ export function apiRoutes(): Router<Ctx> {
     const b = await body(req)
     const columnId = int(b, 'columnId')
     const category = oneOf(b, 'category', CATEGORIES)
+    const status = oneOf(b, 'status', STATUS_IDS)
     const position = int(b, 'position', { min: 0 })
-    if (columnId === undefined && category === undefined) throw badRequest('columnId or category is required')
+    if (columnId === undefined && category === undefined && status === undefined) throw badRequest('columnId, status or category is required')
     return withTx(db, async (tx, after) => {
       let card = await cardByKey(tx, auth.user.id, req.params.key)
       await lockBoard(tx, card.board_id)
       card = await reloadCard(tx, card.id)
       if (card.archived_at || card.trashed_at) throw badRequest('Restore the card before moving it')
       const cols = await columnsOf(tx, card.board_id)
-      const column = columnId !== undefined ? cols.find((c) => c.id === columnId) : cols.find((c) => c.category === category)
-      if (!column) throw badRequest(columnId !== undefined ? `Column ${columnId} is not on this card's board` : `The board has no ${category} column`)
+      const column = columnId !== undefined ? cols.find((c) => c.id === columnId) : pickColumn(cols, { status, category })
+      if (!column) throw badRequest(columnId !== undefined ? `Column ${columnId} is not on this card's board` : `The board has no ${status ?? category} column`)
       const from = await columnRef(tx, card.column_id)
 
       if (card.parent_id) {
@@ -603,7 +643,7 @@ export function apiRoutes(): Router<Ctx> {
         bus,
         auth,
         { projectId: card.project_id, projectKey: card.project_key, boardId: card.board_id, cardKey: moved.key },
-        { type: 'card.moved', card: moved, from, to: { id: column.id, name: column.name, category: column.category } },
+        { type: 'card.moved', card: moved, from, to: refOf(column) },
       )
       return { body: await cardDetail(tx, row, auth.user.id) }
     })
