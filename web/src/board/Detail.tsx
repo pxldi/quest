@@ -14,9 +14,10 @@ import {
   X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type { BoardSnapshot, CardDetail, Priority, UpdateCardRequest } from '../../../shared/api.ts'
+import type { Attachment, BoardSnapshot, CardDetail, Priority, UpdateCardRequest } from '../../../shared/api.ts'
+import { embeddedAttachmentIds } from '../../../shared/urls.ts'
 import { Avatar, IconButton, LabelPill, labelColor, PriorityIcon, StatusIcon, statusLook, Tip } from '@/components/bits'
 import { KeyChip } from '@/components/CardKey'
 import { copyText } from '@/lib/cards'
@@ -30,11 +31,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useApp } from '../App'
 import { api, ApiFailure, errorText } from '@/lib/api'
+import { fromOutside } from '@/lib/dropGuard'
 import { useT } from '@/lib/i18n'
 import { subscribe } from '@/lib/live'
 import { dateTime, day } from '@/lib/time'
 import { Lightbox } from './Lightbox'
-import { Markdown, MarkdownEditor } from './Markdown'
+import { Markdown, MarkdownEditor, ViewImage } from './Markdown'
 import { ActivityList, Attachments, Checklists, Comments, Links, Subtasks, useUploader } from './sections'
 
 interface Props {
@@ -52,8 +54,10 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
   const [missing, setMissing] = useState(false)
   const [tick, setTick] = useState(0)
   const [dropping, setDropping] = useState(false)
-  /** The image viewer opened from the cover: an index into the card's images. */
-  const [viewing, setViewing] = useState<number | null>(null)
+  /** The image viewer opened from the cover or an image in the text: a list and a place in it. */
+  const [viewing, setViewing] = useState<{ list: Attachment[]; index: number } | null>(null)
+  /** Attachments the description shows inline; the attachment list leaves them out. */
+  const embedded = useMemo(() => embeddedAttachmentIds(card?.description), [card?.description])
 
   const load = useCallback(async () => {
     try {
@@ -117,13 +121,21 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
 
   const column = snap.columns.find((c) => c.id === card.columnId)
   const images = card.attachments.filter((x) => x.image)
+  const view = (src: string) => {
+    const index = images.findIndex((x) => x.url === src)
+    // An image of another card shows on its own.
+    const list = index >= 0 ? images : [{ id: -1, url: src, name: src.split('/').at(-2) ?? '', image: true } as Attachment]
+    setViewing({ list, index: Math.max(index, 0) })
+  }
   const labels = [...new Set([...snap.labels, ...card.labels])].sort((a, b) => a.localeCompare(b))
 
   return (
+    <ViewImage.Provider value={view}>
     <div
       className="relative flex min-h-0 flex-1 flex-col"
+      // Only files from outside the page: a drag that starts on an image in the card is no upload.
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
+        if (fromOutside(e.dataTransfer)) {
           e.preventDefault()
           setDropping(true)
         }
@@ -132,7 +144,7 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false)
       }}
       onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return
+        if (!e.dataTransfer.files.length || !fromOutside(e.dataTransfer)) return
         e.preventDefault()
         setDropping(false)
         void upload([...e.dataTransfer.files])
@@ -223,14 +235,14 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
       <div className="flex-1 overflow-y-auto px-6 pt-6 pb-12">
         {card.cover && (
           <button
-            onClick={() => setViewing(images.findIndex((x) => x.id === card.cover!.attachmentId))}
+            onClick={() => setViewing({ list: images, index: Math.max(0, images.findIndex((x) => x.id === card.cover!.attachmentId)) })}
             aria-label={t('card.viewCover')}
             className="mb-5 block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface-2"
           >
             <img src={card.cover.url} alt="" className="max-h-[200px] w-full object-cover" draggable={false} />
           </button>
         )}
-        <Lightbox images={images} index={viewing !== null && viewing >= 0 ? viewing : null} onIndex={setViewing} />
+        <Lightbox images={viewing?.list ?? images} index={viewing?.index ?? null} onIndex={(i) => setViewing((v) => (v && i !== null ? { ...v, index: i } : null))} />
         <Title value={card.title} onSave={(title) => patch({ title })} />
 
         <div className="mt-5 flex flex-wrap gap-1">
@@ -365,7 +377,7 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
 
         <Checklists card={card} onChanged={load} />
         {!card.parentKey && <Subtasks card={card} snap={snap} onOpen={onOpen} onChanged={() => (void load(), onChanged())} />}
-        <Attachments card={card} onUpload={upload} onChanged={() => (void load(), onChanged())} onCover={(id) => patch({ coverAttachmentId: id })} />
+        <Attachments card={card} embedded={embedded} onUpload={upload} onChanged={() => (void load(), onChanged())} onCover={(id) => patch({ coverAttachmentId: id })} />
         <Links card={card} onChanged={load} />
         <Comments cardKey={card.key} tick={tick} />
         <ActivityList cardKey={card.key} tick={tick} />
@@ -377,6 +389,7 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
         </div>
       )}
     </div>
+    </ViewImage.Provider>
   )
 }
 
@@ -463,7 +476,7 @@ function Description({ value, onSave, onUpload }: { value: string; onSave: (v: s
   return value.trim() ? (
     <div
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('a, input, img')) return
+        if ((e.target as HTMLElement).closest('a, button, input, img')) return
         setEditing(true)
       }}
       className="-mx-2 cursor-text rounded-lg px-2 py-1 transition-colors hover:bg-surface-2/50"

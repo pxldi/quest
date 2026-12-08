@@ -35,3 +35,10 @@ export function isOwnImage(src: string | null | undefined): boolean {
 export function isHttpUrl(url: string | null | undefined): boolean {
   return !!url && /^https?:\/\//i.test(url)
 }
+
+/** Ids of the attachments that markdown shows inline, as `![…](/api/v1/attachments/14/content)`. */
+export function embeddedAttachmentIds(text: string | null | undefined): Set<number> {
+  const ids = new Set<number>()
+  for (const m of (text ?? '').matchAll(/\/api\/v1\/attachments\/(\d+)\/content\b/g)) ids.add(Number(m[1]))
+  return ids
+}

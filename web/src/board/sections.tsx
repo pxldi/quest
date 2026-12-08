@@ -12,6 +12,7 @@ import {
   Link2,
   ListChecks,
   MoreHorizontal,
+  FileImage,
   Paperclip,
   Pencil,
   Plus,
@@ -298,11 +299,14 @@ function size(n: number): string {
 
 export function Attachments({
   card,
+  embedded,
   onUpload,
   onChanged,
   onCover,
 }: {
   card: CardDetail
+  /** Ids the description shows inline. They are left out unless shown, like GitHub does. */
+  embedded: Set<number>
   onUpload: (files: File[]) => Promise<Attachment[]>
   onChanged: () => void
   onCover: (id: number | null) => Promise<void>
@@ -311,8 +315,12 @@ export function Attachments({
   const input = useRef<HTMLInputElement>(null)
   const [viewing, setViewing] = useState<number | null>(null)
   const [confirmNode, confirm] = useConfirm()
-  const images = card.attachments.filter((a) => a.image)
-  const files = card.attachments.filter((a) => !a.image)
+  const [showEmbedded, setShowEmbedded] = useState(false)
+  // The cover stays in the list even when the description shows it, so it can be changed.
+  const inText = card.attachments.filter((a) => embedded.has(a.id) && card.cover?.attachmentId !== a.id)
+  const shown = showEmbedded ? card.attachments : card.attachments.filter((a) => !inText.includes(a))
+  const images = shown.filter((a) => a.image)
+  const files = shown.filter((a) => !a.image)
 
   async function remove(a: Attachment) {
     if (!(await confirm({ title: t('attach.delete'), body: t('attach.confirmDelete', { name: a.name }), action: t('common.delete') }))) return
@@ -355,9 +363,16 @@ export function Attachments({
       title={t('attach.title')}
       count={card.attachments.length || undefined}
       action={
-        <GhostButton onClick={() => input.current?.click()}>
-          <Paperclip size={13} /> {t('attach.add')}
-        </GhostButton>
+        <span className="flex items-center gap-1">
+          {inText.length > 0 && (
+            <GhostButton onClick={() => setShowEmbedded(!showEmbedded)} pressed={showEmbedded}>
+              <FileImage size={13} /> {t('attach.inDescription', { n: inText.length })}
+            </GhostButton>
+          )}
+          <GhostButton onClick={() => input.current?.click()}>
+            <Paperclip size={13} /> {t('attach.add')}
+          </GhostButton>
+        </span>
       }
     >
       <input

@@ -2,13 +2,14 @@
 // tests see what a reader's browser would be told to load.
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
-import { createElement, type ComponentType } from 'react'
+import { createElement, type ComponentType, type Context } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer, type ViteDevServer } from 'vite'
 
 describe('markdown written by other people', () => {
   let vite: ViteDevServer
   let render: (text: string) => string
+  let renderInCard: (text: string) => string
 
   before(async () => {
     // The app's modules read browser globals when they load (language, theme, popstate, a style
@@ -22,8 +23,12 @@ describe('markdown written by other people', () => {
       matchMedia: anything,
     })
     vite = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'silent' })
-    const mod = (await vite.ssrLoadModule('/src/board/Markdown.tsx')) as { Markdown: ComponentType<{ text: string }> }
+    const mod = (await vite.ssrLoadModule('/src/board/Markdown.tsx')) as {
+      Markdown: ComponentType<{ text: string }>
+      ViewImage: Context<((src: string) => void) | null>
+    }
     render = (text) => renderToStaticMarkup(createElement(mod.Markdown, { text }))
+    renderInCard = (text) => renderToStaticMarkup(createElement(mod.ViewImage.Provider, { value: () => {} }, createElement(mod.Markdown, { text })))
   })
   after(() => vite.close())
 
@@ -37,6 +42,16 @@ describe('markdown written by other people', () => {
 
   test('an attachment of this site is an image', () => {
     assert.match(render('![shot](/api/v1/attachments/7/content)'), /<img src="\/api\/v1\/attachments\/7\/content"/)
+  })
+
+  test('an attachment image cannot be dragged, so a stray drag is no upload', () => {
+    assert.match(render('![shot](/api/v1/attachments/7/content)'), /<img [^>]*draggable="false"/)
+    assert.match(renderInCard('![shot](/api/v1/attachments/7/content)'), /<img [^>]*draggable="false"/)
+  })
+
+  test('in a card, an attachment image is a button that opens the viewer', () => {
+    assert.match(renderInCard('![shot](/api/v1/attachments/7/content)'), /<button [^>]*aria-label="shot"[^>]*><img src="\/api\/v1\/attachments\/7\/content"/)
+    assert.doesNotMatch(render('![shot](/api/v1/attachments/7/content)'), /<button/)
   })
 
   test('raw HTML and script URLs do not reach the page', () => {

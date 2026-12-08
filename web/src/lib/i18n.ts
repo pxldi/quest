@@ -88,6 +88,7 @@ const en = {
   'viewer.zoomOut': 'Zoom out',
   'viewer.fit': 'Fit to screen',
   'card.viewCover': 'View cover image',
+  'card.viewImage': 'View image',
 
   'priority.label': 'Priority',
   'priority.none': 'No priority',
@@ -173,6 +174,7 @@ const en = {
   'attach.title': 'Attachments',
   'attach.add': 'Attach files',
   'attach.drop': 'Drop files to attach them',
+  'attach.inDescription': '{n} in description',
   'attach.uploading': 'Uploading {name} …',
   'attach.failed': 'Upload of {name} failed: {error}',
   'attach.delete': 'Delete attachment',
@@ -386,6 +388,7 @@ const de: Record<MessageKey, string> = {
   'viewer.zoomOut': 'Verkleinern',
   'viewer.fit': 'Einpassen',
   'card.viewCover': 'Titelbild ansehen',
+  'card.viewImage': 'Bild ansehen',
 
   'priority.label': 'Priorität',
   'priority.none': 'Keine Priorität',
@@ -471,6 +474,7 @@ const de: Record<MessageKey, string> = {
   'attach.title': 'Anhänge',
   'attach.add': 'Dateien anhängen',
   'attach.drop': 'Dateien hier ablegen, um sie anzuhängen',
+  'attach.inDescription': '{n} in der Beschreibung',
   'attach.uploading': 'Lade {name} hoch …',
   'attach.failed': 'Hochladen von {name} fehlgeschlagen: {error}',
   'attach.delete': 'Anhang löschen',
@@ -638,6 +642,8 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
 export function useT(): typeof t {
   useSyncExternalStore(
     (l) => (listeners.add(l), () => listeners.delete(l)),
+    () => current,
+    // Server rendering (the markdown tests) reads the same language.
     () => current,
   )
   return t

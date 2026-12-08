@@ -1,11 +1,12 @@
 // Markdown display and a plain textarea editor that uploads pasted or dropped images.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAppMaybe } from '@/App'
 import { GhostButton, PrimaryButton } from '@/components/bits'
 import { CardRef } from '@/components/CardKey'
 import { KEY_RE } from '@/lib/cards'
+import { fromOutside } from '@/lib/dropGuard'
 import { useT } from '@/lib/i18n'
 import { navigate } from '@/lib/router'
 import { isOwnImage } from '../../../shared/urls.ts'
@@ -43,7 +44,12 @@ function remarkCardKeys(projects: Set<string>) {
   return () => (tree: MdNode) => walk(tree)
 }
 
+/** Opens an inline image in the image viewer. A card provides it; elsewhere images stay plain. */
+export const ViewImage = createContext<((src: string) => void) | null>(null)
+
 export function Markdown({ text, className = 'prose-md' }: { text: string; className?: string }) {
+  const t = useT()
+  const view = useContext(ViewImage)
   const app = useAppMaybe()
   const keys = useMemo(() => app?.projects.map((p) => p.key).join(' ') ?? '', [app?.projects])
   const plugins = useMemo(() => [remarkGfm, remarkCardKeys(new Set(keys.split(' ')))], [keys])
@@ -54,9 +60,22 @@ export function Markdown({ text, className = 'prose-md' }: { text: string; class
         components={{
           // Only attachments are shown as images. One on another host would be fetched by every
           // reader, which tells that host who read the card and lets a URL carry data out.
+          // Not draggable: Chrome hands a dragged image over as a file, and a card uploads dropped files.
           img: ({ src, alt }) =>
-            isOwnImage(src) ? (
-              <img src={src} alt={alt ?? ''} loading="lazy" />
+            isOwnImage(src) && view ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  view(src!)
+                }}
+                aria-label={alt || t('card.viewImage')}
+                className="inline-block max-w-full cursor-zoom-in rounded-[8px] align-top outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              >
+                <img src={src} alt={alt ?? ''} loading="lazy" draggable={false} />
+              </button>
+            ) : isOwnImage(src) ? (
+              <img src={src} alt={alt ?? ''} loading="lazy" draggable={false} />
             ) : (
               <a href={src} target="_blank" rel="noreferrer noopener">
                 {alt || src}
@@ -152,7 +171,7 @@ export function MarkdownEditor({
         }}
         onDrop={(e) => {
           const files = [...e.dataTransfer.files]
-          if (files.length && onUpload) {
+          if (files.length && onUpload && fromOutside(e.dataTransfer)) {
             e.preventDefault()
             e.stopPropagation()
             void insertUploads(files)

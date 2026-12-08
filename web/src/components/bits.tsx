@@ -273,15 +273,16 @@ export function PrimaryButton({ children, onClick, disabled, type = 'button', cl
 }
 
 /** Bordered secondary button. */
-export function GhostButton({ children, onClick, disabled, type = 'button', danger, className = '' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; type?: 'button' | 'submit'; danger?: boolean; className?: string }) {
+export function GhostButton({ children, onClick, disabled, type = 'button', danger, pressed, className = '' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; type?: 'button' | 'submit'; danger?: boolean; pressed?: boolean; className?: string }) {
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={pressed}
       className={[
         'inline-flex h-7 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12px] font-medium transition-colors hover:border-line-strong hover:bg-surface-2 disabled:opacity-50',
-        danger ? 'text-danger' : 'text-fg-2 hover:text-fg',
+        danger ? 'text-danger' : pressed ? 'border-line-strong bg-surface-2 text-fg' : 'text-fg-2 hover:text-fg',
         className,
       ].join(' ')}
     >
