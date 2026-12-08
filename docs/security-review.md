@@ -3,8 +3,9 @@
 Reviewed on 2026-12-08, before the first deployment, at commit `c54627c` (core, MCP server with
 OAuth 2.1, Planka import tool). Every file under `server/`, `shared/` and `tools/` was read in
 full, plus the parts of `web/` that render text other people wrote or decide where the browser
-goes. The fixes are in the same change as this file; `test/security.test.ts` has a test for every
-fixed finding of medium or higher and for most of the low ones.
+goes. The fixes are in the same change as this file. `test/security.test.ts` and
+`test/markdown.test.ts` have a test for every fixed finding of medium or higher and for most of the
+low ones.
 
 The setting the review assumes: a few people who trust each other with shared projects but not with
 each other's private ones, their agents (personal tokens, MCP clients), the web UI reachable from
