@@ -14,5 +14,5 @@
     "noUncheckedIndexedAccess": false,
     "types": ["node"]
   },
-  "include": ["shared", "server", "test", "dev", "vite.config.ts"]
+  "include": ["shared", "server", "test", "dev", "tools", "vite.config.ts"]
 }

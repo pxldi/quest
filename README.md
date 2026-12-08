@@ -32,6 +32,8 @@ provider must put that claim into the ID token or the userinfo response.
 
 `GET /healthz` answers 200 when the database does.
 
+Coming from Planka: `tools/planka-import/README.md` moves a Planka 2.x board over.
+
 ## Agents and scripts
 
 Create a personal token under Settings → Tokens and send it as `Authorization: Bearer <token>`.
