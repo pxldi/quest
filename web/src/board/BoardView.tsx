@@ -17,7 +17,7 @@ import {
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { Activity, Archive, ChevronDown, Pencil, Plus, Search, Trash2, User, WifiOff, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { STATUS_IDS, STATUSES, statusOf, type BoardSnapshot, type Card, type Column as ColumnT, type ColumnStatus, type CreateCardRequest } from '../../../shared/api.ts'
@@ -52,6 +52,25 @@ const collision: CollisionDetection = (args) => {
   if (!hits.length) return closestCorners(args)
   const cards = hits.filter((h) => !String(h.id).startsWith('col:'))
   return cards.length ? cards : hits
+}
+
+// Module constants, so the sensors and DndContext's measuring config keep their identity.
+const POINTER = { activationConstraint: { distance: 5 } }
+const KEYBOARD = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  // Space lifts a card, Enter opens it (dnd-kit would take Enter for lifting too).
+  keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
+}
+const MEASURING = { droppable: { strategy: MeasuringStrategy.WhileDragging } }
+const NONE: string[] = []
+
+/** A function whose identity never changes and which always calls the latest `fn`. */
+function useStable<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const ref = useRef(fn)
+  useLayoutEffect(() => {
+    ref.current = fn
+  })
+  return useCallback((...args: A) => ref.current(...args), [])
 }
 
 export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string; boardId: number; cardKey: string | null }) {
@@ -106,7 +125,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     return () => window.removeEventListener('keydown', onKey)
   }, [snap, cardKey, open, composing, modal])
 
-  const cards = useMemo(() => Object.fromEntries((snap?.cards ?? []).map((c) => [c.key, c])), [snap])
+  const cards = useMemo(() => Object.fromEntries((snap?.cards ?? []).map((c) => [c.key, c])), [snap?.cards])
   const visible = useCallback(
     (c: Card) => {
       if (mine && c.assignee?.id !== me.id) return false
@@ -116,12 +135,19 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     },
     [filter, mine, me.id],
   )
+  // A column whose keys did not change keeps its array, so its memoised Column does not render.
+  const prevBase = useRef<Record<number, string[]>>({})
   const base = useMemo(() => {
     const lists: Record<number, string[]> = {}
     for (const col of snap?.columns ?? []) lists[col.id] = []
     for (const c of snap?.cards ?? []) if (visible(c)) lists[c.columnId]?.push(c.key)
+    for (const id in lists) {
+      const old = prevBase.current[id]
+      if (old && old.length === lists[id].length && old.every((k, i) => k === lists[id][i])) lists[id] = old
+    }
+    prevBase.current = lists
     return lists
-  }, [snap, visible])
+  }, [snap?.cards, snap?.columns, visible])
 
   // --- drag and drop ------------------------------------------------------------------------
   const [order, setOrder] = useState<Record<number, string[]> | null>(null)
@@ -129,11 +155,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
   const [overCol, setOverCol] = useState<number | null>(null)
   const origin = useRef<number | null>(null)
   const lists = order ?? base
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-      // Space lifts a card, Enter opens it (dnd-kit would take Enter for lifting too).
-      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
-    }),)
+  const sensors = useSensors(useSensor(PointerSensor, POINTER), useSensor(KeyboardSensor, KEYBOARD))
 
   const containerOf = (id: string, l = lists): number | null => {
     if (id.startsWith('col:')) return Number(id.slice(4))
@@ -222,6 +244,26 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     }
     void refetch()
   }
+
+  // Stable props for the memoised columns and cards.
+  const onCreate = useStable(createCard)
+  const onMove = useStable((key: string, columnId: number) => void moveCard(key, columnId))
+  const onArchive = useStable((key: string) => void setState(key, { archived: true }))
+  const onTrash = useStable((key: string) => void setState(key, { trashed: true }))
+  const onDelete = useStable(async (c: ColumnT) => {
+    try {
+      await api.del(`/columns/${c.id}`)
+      void refetch()
+    } catch (err) {
+      toast.error(errorText(err))
+    }
+  })
+  const onStatus = useStable(async (c: ColumnT, status: ColumnStatus) => {
+    // Optimistic, so the icon changes at once; the refetch brings the server's view.
+    setSnap((s) => (s ? { ...s, columns: s.columns.map((x) => (x.id === c.id ? { ...x, status, category: STATUSES[status].category } : x)) } : s))
+    await api.patch(`/columns/${c.id}`, { status }).catch((err) => toast.error(errorText(err)))
+    void refetch()
+  })
 
   if (error) {
     return (
@@ -335,7 +377,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
         <DndContext
           sensors={sensors}
           collisionDetection={collision}
-          measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+          measuring={MEASURING}
           onDragStart={onDragStart}
           onDragOver={onDragOver}
           onDragEnd={(e) => void onDragEnd(e)}
@@ -351,7 +393,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
                 key={col.id}
                 column={col}
                 columns={snap.columns}
-                keys={lists[col.id] ?? []}
+                keys={lists[col.id] ?? NONE}
                 cards={cards}
                 dragging={active !== null}
                 isOver={overCol === col.id}
@@ -360,27 +402,15 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
                 index={i}
                 selected={cardKey}
                 composing={composing === col.id}
-                setComposing={(on) => setComposing(on ? col.id : null)}
-                onCreate={createCard}
+                onCompose={setComposing}
+                onCreate={onCreate}
                 onOpen={open}
-                onMove={(key, columnId) => void moveCard(key, columnId)}
-                onArchive={(key) => void setState(key, { archived: true })}
-                onTrash={(key) => void setState(key, { trashed: true })}
+                onMove={onMove}
+                onArchive={onArchive}
+                onTrash={onTrash}
                 onRename={setRenameCol}
-                onDelete={async (c) => {
-                  try {
-                    await api.del(`/columns/${c.id}`)
-                    void refetch()
-                  } catch (err) {
-                    toast.error(errorText(err))
-                  }
-                }}
-                onStatus={async (c, status) => {
-                  // Optimistic, so the icon changes at once; the refetch brings the server's view.
-                  setSnap((s) => (s ? { ...s, columns: s.columns.map((x) => (x.id === c.id ? { ...x, status, category: STATUSES[status].category } : x)) } : s))
-                  await api.patch(`/columns/${c.id}`, { status }).catch((err) => toast.error(errorText(err)))
-                  void refetch()
-                }}
+                onDelete={onDelete}
+                onStatus={onStatus}
               />
             ))}
             <button
@@ -545,7 +575,9 @@ function placeCard(s: BoardSnapshot, key: string, col: ColumnT, position: number
   const target = rest.filter((c) => c.columnId === col.id)
   target.splice(Math.min(position, target.length), 0, moved)
   const others = rest.filter((c) => c.columnId !== col.id)
-  return { ...s, cards: [...others, ...target.map((c, i) => ({ ...c, position: i }))].sort((a, b) => a.columnId - b.columnId || a.position - b.position) }
+  // Cards whose position stays keep their object, so they do not render again.
+  const placed = target.map((c, i) => (c.position === i ? c : { ...c, position: i }))
+  return { ...s, cards: [...others, ...placed].sort((a, b) => a.columnId - b.columnId || a.position - b.position) }
 }
 
 function BoardSkeleton() {

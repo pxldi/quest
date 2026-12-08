@@ -4,7 +4,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import NumberFlow from '@number-flow/react'
 import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import { STATUS_IDS, STATUSES, statusOf, type Card, type Column as ColumnT, type ColumnStatus } from '../../../shared/api.ts'
 import { StatusIcon, statusLook, Tip } from '@/components/bits'
 import {
@@ -34,7 +34,7 @@ interface Props {
   index: number
   selected: string | null
   composing: boolean
-  setComposing: (on: boolean) => void
+  onCompose: (columnId: number | null) => void
   onCreate: (columnId: number, title: string) => Promise<void>
   onOpen: (key: string) => void
   onMove: (key: string, columnId: number) => void
@@ -45,13 +45,23 @@ interface Props {
   onStatus: (column: ColumnT, status: ColumnStatus) => void
 }
 
-export function Column(p: Props) {
+// `cards` holds the whole board and changes with every snapshot; only this column's entries matter.
+function same(a: Props, b: Props) {
+  for (const k in a) {
+    const key = k as keyof Props
+    if (key === 'cards') continue
+    if (a[key] !== b[key]) return false
+  }
+  return a.cards === b.cards || b.keys.every((k) => a.cards[k] === b.cards[k])
+}
+
+export const Column = memo(function Column(p: Props) {
   const t = useT()
   const { column, keys } = p
   const look = statusLook(column)
   const status = statusOf(column.category, column.status)
-  const { setNodeRef } = useDroppable({ id: `col:${column.id}`, data: { columnId: column.id } })
   const highlight = p.dragging && p.isOver && !p.isOrigin
+  const setComposing = (on: boolean) => p.onCompose(on ? column.id : null)
 
   return (
     <motion.section
@@ -84,7 +94,7 @@ export function Column(p: Props) {
         </span>
         <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover/col:opacity-100 focus-within:opacity-100">
           <button
-            onClick={() => p.setComposing(true)}
+            onClick={() => setComposing(true)}
             aria-label={t('board.addCard')}
             className="grid size-6 place-items-center rounded-md text-fg-3 hover:bg-surface-2 hover:text-fg"
           >
@@ -117,21 +127,10 @@ export function Column(p: Props) {
         </span>
       </header>
 
-      <div
-        ref={setNodeRef}
-        className="relative flex-1 overflow-y-auto rounded-xl p-1.5 transition-[background-color,box-shadow] duration-200"
-        style={{
-          background: highlight
-            ? `color-mix(in oklab, ${look.color} 9%, var(--surface-2))`
-            : p.dragging
-              ? 'var(--surface-2)'
-              : 'color-mix(in oklab, var(--surface-2) 55%, transparent)',
-          boxShadow: highlight ? `inset 0 0 0 1px color-mix(in oklab, ${look.color} 45%, transparent)` : 'inset 0 0 0 1px transparent',
-        }}
-      >
+      <Well columnId={column.id} color={look.color} highlight={highlight} dragging={p.dragging}>
         <SortableContext id={`col:${column.id}`} items={keys} strategy={verticalListSortingStrategy}>
           <div className="flex min-h-full flex-col gap-1.5">
-            {p.composing && <Composer onDone={() => p.setComposing(false)} onCreate={(title) => p.onCreate(column.id, title)} />}
+            {p.composing && <Composer onDone={() => setComposing(false)} onCreate={(title) => p.onCreate(column.id, title)} />}
             {keys.map((k, i) =>
               p.cards[k] ? (
                 <SortableCard
@@ -172,7 +171,7 @@ export function Column(p: Props) {
             </AnimatePresence>
             {!p.composing && !p.dragging && (
               <button
-                onClick={() => p.setComposing(true)}
+                onClick={() => setComposing(true)}
                 className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] text-fg-3 opacity-0 transition-opacity group-hover/col:opacity-100 hover:bg-surface-2 hover:text-fg focus-visible:opacity-100"
               >
                 <Plus size={13} /> {t('board.addCard')}
@@ -180,8 +179,32 @@ export function Column(p: Props) {
             )}
           </div>
         </SortableContext>
-      </div>
+      </Well>
     </motion.section>
+  )
+}, same)
+
+/**
+ * The droppable well. dnd-kit re-renders it on every change of the drag target; its children come
+ * from the memoised column unchanged, so React does not render them again.
+ */
+function Well({ columnId, color, highlight, dragging, children }: { columnId: number; color: string; highlight: boolean; dragging: boolean; children: React.ReactNode }) {
+  const { setNodeRef } = useDroppable({ id: `col:${columnId}`, data: { columnId } })
+  return (
+    <div
+      ref={setNodeRef}
+      className="relative flex-1 overflow-y-auto rounded-xl p-1.5 transition-[background-color,box-shadow] duration-200"
+      style={{
+        background: highlight
+          ? `color-mix(in oklab, ${color} 9%, var(--surface-2))`
+          : dragging
+            ? 'var(--surface-2)'
+            : 'color-mix(in oklab, var(--surface-2) 55%, transparent)',
+        boxShadow: highlight ? `inset 0 0 0 1px color-mix(in oklab, ${color} 45%, transparent)` : 'inset 0 0 0 1px transparent',
+      }}
+    >
+      {children}
+    </div>
   )
 }
 

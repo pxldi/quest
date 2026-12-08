@@ -16,7 +16,7 @@ export function useBoard(boardId: number) {
     try {
       const s = await api.get<BoardSnapshot>(`/boards/${boardId}`)
       last.current = s.lastEventId
-      setSnap(s)
+      setSnap((prev) => (prev ? share(prev, s) : s))
       setError(null)
     } catch (err) {
       setError(err as Error)
@@ -58,6 +58,29 @@ export function useBoard(boardId: number) {
   }, [boardId, refetch, soon])
 
   return { snap, setSnap, error, refetch }
+}
+
+/**
+ * Keeps the previous objects where the new snapshot has equal ones. A refetch after a move then
+ * gives React the same card objects for every card that did not change, and the board renders
+ * only what moved.
+ */
+function share(prev: BoardSnapshot, next: BoardSnapshot): BoardSnapshot {
+  const list = <T,>(a: T[], b: T[], id: (x: T) => string | number): T[] => {
+    const old = new Map(a.map((x) => [id(x), x]))
+    let same = a.length === b.length
+    const out = b.map((x, i) => {
+      const o = old.get(id(x))
+      const keep = o !== undefined && JSON.stringify(o) === JSON.stringify(x) ? o : x
+      if (keep !== a[i]) same = false
+      return keep
+    })
+    return same ? a : out
+  }
+  const cards = list(prev.cards, next.cards, (c) => c.key)
+  const subtasks = list(prev.subtasks, next.subtasks, (c) => c.key)
+  const columns = list(prev.columns, next.columns, (c) => c.id)
+  return { ...next, cards, subtasks, columns }
 }
 
 function upsert(s: BoardSnapshot, card: Card): BoardSnapshot {

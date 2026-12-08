@@ -3,7 +3,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Archive, CalendarDays, Copy, MessageSquare, PanelRight, Paperclip, Trash2 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { memo } from 'react'
+import { memo, useCallback, type HTMLAttributes, type Ref } from 'react'
 import { toast } from 'sonner'
 import type { Card, Column } from '../../../shared/api.ts'
 import { Avatar, ChecklistIcon, LabelPill, PriorityIcon, ProgressPie, StatusIcon, statusLook } from '@/components/bits'
@@ -135,35 +135,37 @@ interface SortableProps {
   onTrash: (key: string) => void
 }
 
-export function SortableCard({ card, index, firstPaint, selected, columns, onOpen, onMove, onArchive, onTrash }: SortableProps) {
-  const t = useT()
-  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: card.key, data: { columnId: card.columnId } })
+// index and firstPaint only set the entrance animation, which runs once at mount. Leaving them
+// out of the comparison keeps a drag that shifts the cards below from re-rendering them.
+// A card whose only change is its position (cards above it moved) looks the same, so it is skipped.
+const sameFace = (a: Card, b: Card) => a === b || JSON.stringify({ ...a, position: 0 }) === JSON.stringify({ ...b, position: 0 })
+const sameCard = (a: SortableProps, b: SortableProps) =>
+  sameFace(a.card, b.card) &&
+  a.selected === b.selected &&
+  a.columns === b.columns &&
+  a.onOpen === b.onOpen &&
+  a.onMove === b.onMove &&
+  a.onArchive === b.onArchive &&
+  a.onTrash === b.onTrash
 
+/**
+ * A card on the board with its context menu. dnd-kit re-renders every sortable on each change of
+ * the drag target, so only the thin SortableNode inside uses it; this part stays memoised.
+ */
+export const SortableCard = memo(function SortableCard({ card, index, firstPaint, selected, columns, onOpen, onMove, onArchive, onTrash }: SortableProps) {
+  const t = useT()
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <div
-          ref={setNodeRef}
-          data-key={card.key}
-          style={{ transform: CSS.Translate.toString(transform), transition }}
-          {...attributes}
-          {...listeners}
-          onClick={() => onOpen(card.key)}
-          onKeyDown={(e) => {
-            listeners?.onKeyDown?.(e)
-            if (e.key === 'Enter' && !e.defaultPrevented) onOpen(card.key)
-          }}
-          className="relative rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-        >
-          {isDragging && <div className="absolute inset-0 rounded-[10px] border border-dashed border-line-strong bg-brand-soft/40" />}
+        <SortableNode id={card.key} columnId={card.columnId} onOpen={onOpen}>
           <motion.div
             initial={firstPaint ? { opacity: 0, y: 8 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: firstPaint ? 0.06 + Math.min(index, 12) * 0.035 : 0 }}
           >
-            <CardView card={card} ghost={isDragging} selected={selected} />
+            <CardView card={card} selected={selected} />
           </motion.div>
-        </div>
+        </SortableNode>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-56">
         <ContextMenuItem onSelect={() => onOpen(card.key)}>
@@ -202,5 +204,52 @@ export function SortableCard({ card, index, firstPaint, selected, columns, onOpe
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+  )
+}, sameCard)
+
+type NodeProps = Omit<HTMLAttributes<HTMLDivElement>, 'id'> & {
+  id: string
+  columnId: number
+  onOpen: (key: string) => void
+  ref?: Ref<HTMLDivElement>
+}
+
+/**
+ * The draggable element. It is the context menu's trigger too, so it takes the trigger's props
+ * (ref, pointer and contextmenu handlers, style) and merges them with dnd-kit's. Its children come
+ * from SortableCard unchanged, so React skips them when only the drag state here changes.
+ */
+function SortableNode({ id, columnId, onOpen, ref, style, children, ...trigger }: NodeProps) {
+  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id, data: { columnId } })
+  const setRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      setNodeRef(el)
+      if (typeof ref === 'function') ref(el)
+      else if (ref) ref.current = el
+    },
+    [setNodeRef, ref],
+  )
+  return (
+    <div
+      {...trigger}
+      ref={setRef}
+      data-key={id}
+      style={{ ...style, transform: CSS.Translate.toString(transform), transition }}
+      {...attributes}
+      onPointerDown={(e) => {
+        trigger.onPointerDown?.(e)
+        listeners?.onPointerDown?.(e)
+      }}
+      onKeyDown={(e) => {
+        trigger.onKeyDown?.(e)
+        listeners?.onKeyDown?.(e)
+        if (e.key === 'Enter' && !e.defaultPrevented) onOpen(id)
+      }}
+      onClick={() => onOpen(id)}
+      className="relative rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+    >
+      {isDragging && <div className="absolute inset-0 rounded-[10px] border border-dashed border-line-strong bg-brand-soft/40" />}
+      <div className={isDragging ? 'opacity-0' : undefined}>{children}</div>
+    </div>
   )
 }
