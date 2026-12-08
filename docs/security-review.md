@@ -3,8 +3,8 @@
 Reviewed on 2026-12-08, before the first deployment, at commit `c54627c` (core, MCP server with
 OAuth 2.1, Planka import tool). Every file under `server/`, `shared/` and `tools/` was read in
 full, plus the parts of `web/` that render text other people wrote or decide where the browser
-goes. The fixes are in the same change as this file; `test/security.test.ts` has one test per fixed
-finding.
+goes. The fixes are in the same change as this file; `test/security.test.ts` has a test for every
+fixed finding of medium or higher and for most of the low ones.
 
 The setting the review assumes: a few people who trust each other with shared projects but not with
 each other's private ones, their agents (personal tokens, MCP clients), the web UI reachable from
@@ -97,16 +97,16 @@ leaked access token streams for at most its hour. Clients refresh and reconnect 
 ### 5. The return path after login can lead to another site (Medium)
 
 `/auth/login?return=` accepted any value that started with `/` but not `//` or `/\`. A browser
-removes tabs and newlines from a URL and resolves `/./`, so `/%09/evil.example` and
-`/.//evil.example` passed the check and arrived in the browser as `//evil.example`, which is another
-host.
+removes tabs from a URL before it reads it, so `/%09/evil.example` passed the check, went out in
+the `Location` header with the tab in it, and was `//evil.example` to the browser: another host.
 
 Scenario: a link `https://kanban.example.com/auth/login?return=/%09/evil.example/login` shows the
 real host. The person signs in at the real identity provider and lands on a copy of the login page
 on `evil.example`, which asks for the password again.
 
-Fix: `safeLocalPath()` in `shared/urls.ts` parses the value as a browser does and requires the
-result to stay on the site. The server, the login page and the client-side redirect use it.
+Fix: `safeLocalPath()` in `shared/urls.ts` parses the value as a browser does, requires the result
+to stay on the site and returns the parsed path, never the raw text. The server, the login page and
+the client-side redirect use it.
 
 ### 6. No content security policy, framing or transport headers (Medium)
 
