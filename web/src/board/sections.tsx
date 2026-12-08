@@ -258,7 +258,7 @@ export function Subtasks({ card, snap, onOpen, onChanged }: { card: CardDetail; 
           return (
             <li key={c.key} className="border-b border-line last:border-b-0">
               <button onClick={() => onOpen(c.key)} className="flex h-9 w-full items-center gap-2.5 px-3 text-left hover:bg-surface-2/60">
-                <StatusIcon look={statusLook(col?.name ?? '', c.category)} />
+                <StatusIcon look={statusLook(col ?? c)} />
                 <span className="shrink-0 font-mono text-[11px] text-fg-3">{c.key}</span>
                 <span className={['min-w-0 flex-1 truncate text-[13px]', c.category === 'done' ? 'text-fg-3 line-through decoration-fg-3/50' : 'text-fg'].join(' ')}>{c.title}</span>
                 {c.assignee && <Avatar person={c.assignee} size={18} />}

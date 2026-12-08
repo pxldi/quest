@@ -4,9 +4,9 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import NumberFlow from '@number-flow/react'
 import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
-import type { Card, Category, Column as ColumnT } from '../../../shared/api.ts'
-import { StatusIcon, statusLook } from '@/components/bits'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { STATUS_IDS, STATUSES, statusOf, type Card, type Column as ColumnT, type ColumnStatus } from '../../../shared/api.ts'
+import { StatusIcon, statusLook, Tip } from '@/components/bits'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,13 +42,14 @@ interface Props {
   onTrash: (key: string) => void
   onRename: (column: ColumnT) => void
   onDelete: (column: ColumnT) => void
-  onCategory: (column: ColumnT, category: Category) => void
+  onStatus: (column: ColumnT, status: ColumnStatus) => void
 }
 
 export function Column(p: Props) {
   const t = useT()
   const { column, keys } = p
-  const look = statusLook(column.name, column.category)
+  const look = statusLook(column)
+  const status = statusOf(column.category, column.status)
   const { setNodeRef } = useDroppable({ id: `col:${column.id}`, data: { columnId: column.id } })
   const highlight = p.dragging && p.isOver && !p.isOrigin
 
@@ -61,7 +62,22 @@ export function Column(p: Props) {
       aria-label={column.name}
     >
       <header className="flex h-9 items-center gap-2 px-2.5">
-        <StatusIcon look={look} />
+        {/* The status icon doubles as the quickest way to change the status. */}
+        <DropdownMenu>
+          <Tip label={`${t('status.label')}: ${t(`status.${status}`)}`}>
+            <DropdownMenuTrigger asChild>
+              <button
+                aria-label={`${t('status.change')}: ${t(`status.${status}`)}`}
+                className="-mx-1 grid size-6 shrink-0 place-items-center rounded-md transition-colors hover:bg-surface-2"
+              >
+                <StatusIcon look={look} />
+              </button>
+            </DropdownMenuTrigger>
+          </Tip>
+          <DropdownMenuContent align="start" className="w-44">
+            <StatusItems value={status} onChange={(s) => p.onStatus(column, s)} />
+          </DropdownMenuContent>
+        </DropdownMenu>
         <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-fg">{column.name}</span>
         <span className="flex items-center text-[12px] tabular-nums text-fg-3">
           <NumberFlow value={keys.length} />
@@ -86,16 +102,10 @@ export function Column(p: Props) {
               </DropdownMenuItem>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <StatusIcon look={look} /> {t('board.category')}
+                  <StatusIcon look={look} /> {t('status.label')}
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup value={column.category} onValueChange={(v) => p.onCategory(column, v as Category)}>
-                    {(['todo', 'doing', 'done'] as const).map((c) => (
-                      <DropdownMenuRadioItem key={c} value={c}>
-                        {t(`category.${c}`)}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
+                <DropdownMenuSubContent className="w-44">
+                  <StatusItems value={status} onChange={(s) => p.onStatus(column, s)} />
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
               <DropdownMenuSeparator />
@@ -156,7 +166,7 @@ export function Column(p: Props) {
                   >
                     <StatusIcon look={look} size={20} />
                   </motion.span>
-                  {p.dragging ? t('board.dropInto', { name: column.name }) : t(`board.empty.${column.category}`)}
+                  {p.dragging ? t('board.dropInto', { name: column.name }) : t(`board.empty.${status}`)}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -172,6 +182,24 @@ export function Column(p: Props) {
         </SortableContext>
       </div>
     </motion.section>
+  )
+}
+
+/** The statuses as radio items, each with its icon. */
+function StatusItems({ value, onChange }: { value: ColumnStatus; onChange: (s: ColumnStatus) => void }) {
+  const t = useT()
+  return (
+    <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(v as ColumnStatus)}>
+      {STATUS_IDS.map((s, i) => (
+        <Fragment key={s}>
+          {/* A line between the categories: todo, doing, done. */}
+          {i > 0 && STATUSES[s].category !== STATUSES[STATUS_IDS[i - 1]].category && <DropdownMenuSeparator />}
+          <DropdownMenuRadioItem value={s}>
+            <StatusIcon look={statusLook({ category: STATUSES[s].category, status: s })} /> {t(`status.${s}`)}
+          </DropdownMenuRadioItem>
+        </Fragment>
+      ))}
+    </DropdownMenuRadioGroup>
   )
 }
 

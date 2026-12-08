@@ -1,5 +1,5 @@
-// Appearance, language, personal tokens and apps connected through OAuth.
-import { Bot, Check, Copy, KeyRound, Monitor, Moon, Plug, Sun } from 'lucide-react'
+// Appearance, language, how cards open, personal tokens and apps connected through OAuth.
+import { Bot, Check, Copy, KeyRound, Monitor, Moon, PanelRight, Plug, SquareSquare, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { ApiToken, Connection, CreatedToken } from '../../../shared/api.ts'
@@ -7,6 +7,7 @@ import { Avatar, GhostButton, inputClass, PrimaryButton } from '@/components/bit
 import { useConfirm } from '@/components/FormDialog'
 import { useApp } from '../App'
 import { api, errorText } from '@/lib/api'
+import { setCardOpen, useCardOpen, type CardOpen } from '@/lib/cardOpen'
 import { browserLang, langChoice, setLang, useT, type LangChoice } from '@/lib/i18n'
 import { setTheme, useTheme, type ThemeMode } from '@/lib/theme'
 import { ago, dateTime } from '@/lib/time'
@@ -16,6 +17,7 @@ export function Settings() {
   const { me } = useApp()
   const theme = useTheme()
   const lang = langChoice()
+  const cardOpen = useCardOpen()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center border-b border-line px-6">
@@ -54,6 +56,17 @@ export function Settings() {
                 ['auto', t('lang.auto', { lang: t(`lang.${browserLang()}`) })],
                 ['en', t('lang.en')],
                 ['de', t('lang.de')],
+              ]}
+            />
+          </Group>
+
+          <Group title={t('settings.cardOpen')}>
+            <Segmented<CardOpen>
+              value={cardOpen}
+              onChange={setCardOpen}
+              options={[
+                ['modal', t('settings.cardOpen.modal'), <SquareSquare key="m" size={14} />],
+                ['panel', t('settings.cardOpen.panel'), <PanelRight key="p" size={14} />],
               ]}
             />
           </Group>

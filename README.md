@@ -1,7 +1,8 @@
 # schnipsel
 
 A small kanban for people and their coding agents. Projects have key prefixes (`SN-12`), boards
-have columns in three categories (todo, doing, done), and cards carry markdown, sub-tasks,
+have columns with a status (backlog, to do, in progress, review, blocked, done, cancelled) that
+falls into one of three categories (todo, doing, done), and cards carry markdown, sub-tasks,
 checklists, image attachments with a cover, labels, an assignee, comments and links to branches,
 PRs and agent sessions. Every change lands in an event log that records who did it and through
 which personal token, so an agent's work shows up under its person with the token's name.
@@ -58,7 +59,7 @@ HTTP, stateless, JSON responses). Its tools:
 | `card` | One card by key (`SN-12`): fields, description, sub-tasks, checklists, links, comments |
 | `create_card` | Creates a card or a sub-task |
 | `update_card` | Changes title, description, priority, labels, assignee, due date, parent, archived |
-| `move_card` | Moves a card to a column (name, id or category) |
+| `move_card` | Moves a card to a column (name, id, status or category) |
 | `comment` | Comments on a card |
 | `link` | Links a branch, PR, agent session or URL to a card |
 | `checklist` | Adds checklist items and ticks or unticks them |

@@ -2,25 +2,30 @@
 import { Bot, ChevronsUp, Equal, SignalHigh, SignalLow } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
-import type { Category, Person, Priority } from '../../../shared/api.ts'
+import { statusOf, type Category, type ColumnStatus, type Person, type Priority } from '../../../shared/api.ts'
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { t } from '@/lib/i18n'
 
-/** Visual identity of a column, from its name, falling back on its category. */
+/** Visual identity of a column status. */
 export interface StatusLook {
   color: string
-  kind: 'proposed' | 'hold' | 'planned' | 'progress' | 'review' | 'done'
+  kind: 'proposed' | 'hold' | 'planned' | 'progress' | 'review' | 'done' | 'cancelled'
 }
 
-export function statusLook(name: string, category: Category): StatusLook {
-  const n = name.toLowerCase()
-  if (category === 'done') return { kind: 'done', color: '#3fae78' }
-  if (n.includes('propos') || n.includes('backlog') || n.includes('idee') || n.includes('idea')) return { kind: 'proposed', color: '#9a9ea7' }
-  if (n.includes('hold') || n.includes('block') || n.includes('wart')) return { kind: 'hold', color: '#e0962f' }
-  if (n.includes('review') || n.includes('test') || n.includes('prüf')) return { kind: 'review', color: '#8b6cf0' }
-  if (category === 'doing') return { kind: 'progress', color: '#e9b02c' }
-  return { kind: 'planned', color: '#8d93a5' }
+const LOOKS: Record<ColumnStatus, StatusLook> = {
+  backlog: { kind: 'proposed', color: '#9a9ea7' },
+  todo: { kind: 'planned', color: '#8d93a5' },
+  doing: { kind: 'progress', color: '#e9b02c' },
+  review: { kind: 'review', color: '#8b6cf0' },
+  blocked: { kind: 'hold', color: '#e5484d' },
+  done: { kind: 'done', color: '#3fae78' },
+  cancelled: { kind: 'cancelled', color: '#9a9ea7' },
+}
+
+/** The look of a column or card. A status this client does not know shows as its category. */
+export function statusLook(of: { category: Category; status?: string | null }): StatusLook {
+  return LOOKS[statusOf(of.category, of.status)]
 }
 
 export function StatusIcon({ look, size = 14 }: { look: StatusLook; size?: number }) {
@@ -66,6 +71,13 @@ export function StatusIcon({ look, size = 14 }: { look: StatusLook; size?: numbe
         <svg {...common}>
           <circle cx="7" cy="7" r="6" fill={c} />
           <path d="M4.4 7.2 6.2 9l3.4-3.8" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )
+    case 'cancelled':
+      return (
+        <svg {...common}>
+          <circle cx="7" cy="7" r="6" fill={c} />
+          <path d="M5 5l4 4M9 5l-4 4" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       )
   }

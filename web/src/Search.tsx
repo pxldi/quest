@@ -130,7 +130,7 @@ export function SearchDialog({ projectKey }: { projectKey?: string }) {
                       onClick={() => go(c.key)}
                       className={cn('flex h-9 w-full items-center gap-2.5 px-4 text-left', i === sel && 'bg-surface-2')}
                     >
-                      <StatusIcon look={statusLook('', c.category)} />
+                      <StatusIcon look={statusLook(c)} />
                       <span className="w-[68px] shrink-0 font-mono text-[11.5px] font-medium text-fg-2">{c.key}</span>
                       <span className={cn('min-w-0 flex-1 truncate text-[13px]', c.category === 'done' ? 'text-fg-3' : 'text-fg')}>{c.title}</span>
                       {c.assignee && <Avatar person={c.assignee} size={18} />}

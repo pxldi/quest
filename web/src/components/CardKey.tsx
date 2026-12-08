@@ -86,7 +86,7 @@ function Preview({ cardKey }: { cardKey: string }) {
       ) : (
         <>
           <div className="flex items-center gap-1.5 text-[11.5px] text-fg-3">
-            <StatusIcon look={statusLook('', card.category)} size={13} />
+            <StatusIcon look={statusLook(card)} size={13} />
             <span className="font-mono font-medium">{card.key}</span>
             {card.trashed ? (
               <span className="text-danger">{t('card.trashed')}</span>

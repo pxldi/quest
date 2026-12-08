@@ -19,8 +19,9 @@ import { Activity, Archive, ChevronDown, Pencil, Plus, Search, Trash2, User, Wif
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type { BoardSnapshot, Card, Category, Column as ColumnT, CreateCardRequest } from '../../../shared/api.ts'
-import { IconButton, PrimaryButton } from '@/components/bits'
+import { Dialog as DialogPrimitive } from 'radix-ui'
+import { STATUS_IDS, STATUSES, statusOf, type BoardSnapshot, type Card, type Column as ColumnT, type ColumnStatus, type CreateCardRequest } from '../../../shared/api.ts'
+import { IconButton, PrimaryButton, StatusIcon, statusLook } from '@/components/bits'
 import { fieldClass, FormDialog, useConfirm } from '@/components/FormDialog'
 import {
   DropdownMenu,
@@ -31,6 +32,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useApp } from '../App'
 import { api, errorText } from '@/lib/api'
+import { useCardOpen } from '@/lib/cardOpen'
 import { useT } from '@/lib/i18n'
 import { remember, toKey } from '@/lib/cards'
 import { boardPath, navigate } from '@/lib/router'
@@ -65,6 +67,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
   const [renameBoard, setRenameBoard] = useState(false)
   const [confirmNode, confirm] = useConfirm()
   const firstPaint = useRef(true)
+  const modal = useCardOpen() === 'modal'
   const filterRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -86,19 +89,22 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'n' && snap) {
         e.preventDefault()
-        setComposing(snap.columns.find((c) => c.category === 'todo')?.id ?? snap.columns[0]?.id ?? null)
+        setComposing(firstTodo(snap.columns))
       } else if (e.key === '/') {
         e.preventDefault()
         filterRef.current?.focus()
       } else if (e.key === 'Escape') {
         if (composing !== null) setComposing(null)
-        else if (cardKey) open(null)
+        // In the dialog Radix handles Esc; this one closes only the side panel.
+        else if (cardKey) {
+          if (!modal) open(null)
+        }
         else setSide(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [snap, cardKey, open, composing])
+  }, [snap, cardKey, open, composing, modal])
 
   const cards = useMemo(() => Object.fromEntries((snap?.cards ?? []).map((c) => [c.key, c])), [snap])
   const visible = useCallback(
@@ -123,7 +129,11 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
   const [overCol, setOverCol] = useState<number | null>(null)
   const origin = useRef<number | null>(null)
   const lists = order ?? base
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      // Space lifts a card, Enter opens it (dnd-kit would take Enter for lifting too).
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
+    }),)
 
   const containerOf = (id: string, l = lists): number | null => {
     if (id.startsWith('col:')) return Number(id.slice(4))
@@ -313,7 +323,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
             </IconButton>
             <PrimaryButton
               className="ml-1"
-              onClick={() => setComposing(snap.columns.find((c) => c.category === 'todo')?.id ?? snap.columns[0]?.id ?? null)}
+              onClick={() => setComposing(firstTodo(snap.columns))}
             >
               <Plus size={14} strokeWidth={2.4} />
               <span className="hidden @[720px]/head:inline">{t('board.newCard')}</span>
@@ -365,8 +375,10 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
                     toast.error(errorText(err))
                   }
                 }}
-                onCategory={async (c, category) => {
-                  await api.patch(`/columns/${c.id}`, { category }).catch((err) => toast.error(errorText(err)))
+                onStatus={async (c, status) => {
+                  // Optimistic, so the icon changes at once; the refetch brings the server's view.
+                  setSnap((s) => (s ? { ...s, columns: s.columns.map((x) => (x.id === c.id ? { ...x, status, category: STATUSES[status].category } : x)) } : s))
+                  await api.patch(`/columns/${c.id}`, { status }).catch((err) => toast.error(errorText(err)))
                   void refetch()
                 }}
               />
@@ -389,7 +401,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
       </div>
 
       <AnimatePresence initial={false}>
-        {cardKey ? (
+        {cardKey && !modal ? (
           <Pane key="detail">
             <Detail key={cardKey} cardKey={cardKey} snap={snap} onClose={() => open(null)} onOpen={open} onChanged={refetch} />
           </Pane>
@@ -404,6 +416,12 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
         ) : null}
       </AnimatePresence>
 
+      {modal && (
+        <CardModal cardKey={cardKey} onClose={() => open(null)}>
+          {(key) => <Detail key={key} cardKey={key} snap={snap} onClose={() => open(null)} onOpen={open} onChanged={refetch} />}
+        </CardModal>
+      )}
+
       <ColumnDialog
         column={renameCol}
         open={!!renameCol || addCol}
@@ -411,9 +429,9 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
           setRenameCol(null)
           setAddCol(false)
         }}
-        onSubmit={async (name, category) => {
-          if (renameCol) await api.patch(`/columns/${renameCol.id}`, { name, category })
-          else await api.post(`/boards/${boardId}/columns`, { name, category })
+        onSubmit={async (name, status) => {
+          if (renameCol) await api.patch(`/columns/${renameCol.id}`, { name, status })
+          else await api.post(`/boards/${boardId}/columns`, { name, status })
           await refetch()
         }}
       />
@@ -445,10 +463,84 @@ function Pane({ children, narrow }: { children: React.ReactNode; narrow?: boolea
   )
 }
 
+/** Where N and "New card" put the composer: the To do column, skipping a Backlog on its left. */
+function firstTodo(cols: ColumnT[]): number | null {
+  const plain = cols.find((c) => statusOf(c.category, c.status) === 'todo') ?? cols.find((c) => c.category === 'todo') ?? cols[0]
+  return plain?.id ?? null
+}
+
+const editable = (el: EventTarget | null) => el instanceof HTMLElement && !!el.closest('input, textarea, select, [contenteditable]')
+
+/**
+ * The card centred over the board. The dialog stays mounted while one card replaces another
+ * (parent, sub-task, a linked card), and keeps the last card during the closing animation.
+ */
+function CardModal({ cardKey, onClose, children }: { cardKey: string | null; onClose: () => void; children: (key: string) => React.ReactNode }) {
+  const last = useRef(cardKey)
+  if (cardKey) last.current = cardKey
+  const shown = cardKey ?? last.current
+  const content = useRef<HTMLDivElement>(null)
+  return (
+    <DialogPrimitive.Root open={!!cardKey} onOpenChange={(o) => !o && onClose()}>
+      <AnimatePresence>
+        {cardKey && shown && (
+          <DialogPrimitive.Portal forceMount>
+            <DialogPrimitive.Overlay asChild forceMount>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]"
+              />
+            </DialogPrimitive.Overlay>
+            <DialogPrimitive.Content
+              asChild
+              forceMount
+              aria-describedby={undefined}
+              // Focus the dialog itself, so the first button's tooltip does not pop up on open.
+              onOpenAutoFocus={(e) => {
+                e.preventDefault()
+                content.current?.focus()
+              }}
+              // Back to the card on the board, which may be another one than the dialog opened with.
+              onCloseAutoFocus={(e) => {
+                const el = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(last.current ?? '')}"]`)
+                if (el) {
+                  e.preventDefault()
+                  el.focus()
+                }
+              }}
+              // Esc in a field ends the edit there (the field reverts or saves); the next Esc closes.
+              onEscapeKeyDown={(e) => {
+                if (editable(e.target)) e.preventDefault()
+              }}
+            >
+              <motion.div
+                ref={content}
+                // The box takes focus on open; the global focus ring would frame the whole dialog.
+                style={{ outline: 'none' }}
+                initial={{ opacity: 0, scale: 0.98, x: '-50%', y: '-48%' }}
+                animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
+                exit={{ opacity: 0, scale: 0.98, x: '-50%', y: '-49%' }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="fixed top-1/2 left-1/2 z-50 flex h-[min(88vh,960px)] w-[min(880px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-[0_24px_64px_-16px_rgb(0_0_0/0.45)] outline-none"
+              >
+                <DialogPrimitive.Title className="sr-only">{shown}</DialogPrimitive.Title>
+                {children(shown)}
+              </motion.div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        )}
+      </AnimatePresence>
+    </DialogPrimitive.Root>
+  )
+}
+
 function placeCard(s: BoardSnapshot, key: string, col: ColumnT, position: number): BoardSnapshot {
   const card = s.cards.find((c) => c.key === key)
   if (!card) return s
-  const moved: Card = { ...card, columnId: col.id, category: col.category }
+  const moved: Card = { ...card, columnId: col.id, category: col.category, status: col.status }
   const rest = s.cards.filter((c) => c.key !== key)
   const target = rest.filter((c) => c.columnId === col.id)
   target.splice(Math.min(position, target.length), 0, moved)
@@ -474,27 +566,33 @@ function BoardSkeleton() {
   )
 }
 
-function ColumnDialog({ column, open, onClose, onSubmit }: { column: ColumnT | null; open: boolean; onClose: () => void; onSubmit: (name: string, category: Category) => Promise<void> }) {
+function ColumnDialog({ column, open, onClose, onSubmit }: { column: ColumnT | null; open: boolean; onClose: () => void; onSubmit: (name: string, status: ColumnStatus) => Promise<void> }) {
   const t = useT()
   const [name, setName] = useState('')
-  const [category, setCategory] = useState<Category>('doing')
+  const [status, setStatus] = useState<ColumnStatus>('doing')
   useEffect(() => {
     if (!open) return
     setName(column?.name ?? '')
-    setCategory(column?.category ?? 'doing')
+    setStatus(column ? statusOf(column.category, column.status) : 'doing')
   }, [open, column])
   return (
-    <FormDialog open={open} title={column ? t('board.renameColumn') : t('board.addColumn')} submit={column ? t('common.save') : t('common.create')} onClose={onClose} onSubmit={() => onSubmit(name.trim(), category)}>
+    <FormDialog open={open} title={column ? t('board.renameColumn') : t('board.addColumn')} submit={column ? t('common.save') : t('common.create')} onClose={onClose} onSubmit={() => onSubmit(name.trim(), status)}>
       <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('board.columnName')} className={fieldClass} />
-      <div className="flex gap-1">
-        {(['todo', 'doing', 'done'] as const).map((c) => (
+      <div role="radiogroup" aria-label={t('status.label')} className="grid grid-cols-2 gap-1">
+        {STATUS_IDS.map((s) => (
           <button
             type="button"
-            key={c}
-            onClick={() => setCategory(c)}
-            className={['h-7 flex-1 rounded-lg border text-[12px] font-medium', category === c ? 'border-line-strong bg-surface-2 text-fg' : 'border-line text-fg-3 hover:text-fg'].join(' ')}
+            role="radio"
+            aria-checked={status === s}
+            key={s}
+            onClick={() => setStatus(s)}
+            className={[
+              'flex h-8 items-center gap-2 rounded-lg border px-2.5 text-left text-[12.5px] font-medium transition-colors',
+              status === s ? 'border-line-strong bg-surface-2 text-fg' : 'border-line text-fg-3 hover:text-fg',
+            ].join(' ')}
           >
-            {t(`category.${c}`)}
+            <StatusIcon look={statusLook({ category: STATUSES[s].category, status: s })} />
+            {t(`status.${s}`)}
           </button>
         ))}
       </div>

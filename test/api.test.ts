@@ -90,7 +90,7 @@ describe('API v1', () => {
     assert.ok(!snap.cards.some((c) => c.key === s1.key), 'sub-tasks are not board cards')
     assert.equal(snap.subtasks.length, 2)
     const child: CardDetail = await me.get(`/cards/${s2.key}`)
-    assert.deepEqual(child.parent, { key: 'SN-2', title: 'B', category: 'doing' })
+    assert.deepEqual(child.parent, { key: 'SN-2', title: 'B', category: 'doing', status: 'doing' })
   })
 
   test('patch records field changes; assignees must be members', async () => {

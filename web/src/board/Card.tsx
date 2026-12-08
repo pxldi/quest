@@ -181,13 +181,13 @@ export function SortableCard({ card, index, firstPaint, selected, columns, onOpe
         <ContextMenuSeparator />
         <ContextMenuSub>
           <ContextMenuSubTrigger>
-            <StatusIcon look={statusLook(columns.find((c) => c.id === card.columnId)?.name ?? '', card.category)} size={14} />
+            <StatusIcon look={statusLook(columns.find((c) => c.id === card.columnId) ?? card)} size={14} />
             {t('card.moveTo')}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="w-48">
             {columns.map((c) => (
               <ContextMenuItem key={c.id} disabled={c.id === card.columnId} onSelect={() => onMove(card.key, c.id)}>
-                <StatusIcon look={statusLook(c.name, c.category)} size={14} />
+                <StatusIcon look={statusLook(c)} size={14} />
                 {c.name}
               </ContextMenuItem>
             ))}

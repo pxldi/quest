@@ -243,7 +243,7 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
               >
                 {on && <motion.span layoutId="status-pill" className="absolute inset-0 rounded-lg border border-line-strong bg-surface-2" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
                 <span className="relative">
-                  <StatusIcon look={statusLook(c.name, c.category)} />
+                  <StatusIcon look={statusLook(c)} />
                 </span>
                 <span className="relative">{c.name}</span>
               </button>
