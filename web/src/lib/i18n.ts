@@ -84,6 +84,10 @@ const en = {
   'status.blocked': 'Blocked',
   'status.done': 'Done',
   'status.cancelled': 'Cancelled',
+  'viewer.zoomIn': 'Zoom in',
+  'viewer.zoomOut': 'Zoom out',
+  'viewer.fit': 'Fit to screen',
+  'card.viewCover': 'View cover image',
 
   'priority.label': 'Priority',
   'priority.none': 'No priority',
@@ -378,6 +382,10 @@ const de: Record<MessageKey, string> = {
   'status.blocked': 'Blockiert',
   'status.done': 'Erledigt',
   'status.cancelled': 'Verworfen',
+  'viewer.zoomIn': 'Vergrößern',
+  'viewer.zoomOut': 'Verkleinern',
+  'viewer.fit': 'Einpassen',
+  'card.viewCover': 'Titelbild ansehen',
 
   'priority.label': 'Priorität',
   'priority.none': 'Keine Priorität',

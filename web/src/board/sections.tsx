@@ -35,6 +35,7 @@ import type {
 } from '../../../shared/api.ts'
 import { Avatar, ChecklistIcon, GhostButton, PrimaryButton, ProgressPie, StatusIcon, statusLook, Tip, ViaTag, Who } from '@/components/bits'
 import { KeyChip } from '@/components/CardKey'
+import { Lightbox } from './Lightbox'
 import { useConfirm } from '@/components/FormDialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useApp } from '../App'
@@ -407,72 +408,6 @@ export function Attachments({
       <Lightbox images={images} index={viewing} onIndex={setViewing} />
       {confirmNode}
     </Section>
-  )
-}
-
-function Lightbox({ images, index, onIndex }: { images: Attachment[]; index: number | null; onIndex: (i: number | null) => void }) {
-  const t = useT()
-  const a = index !== null ? images[index] : null
-  useEffect(() => {
-    if (index === null) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') onIndex((index + 1) % images.length)
-      if (e.key === 'ArrowLeft') onIndex((index - 1 + images.length) % images.length)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [index, images.length, onIndex])
-  return (
-    <DialogPrimitive.Root open={!!a} onOpenChange={(o) => !o && onIndex(null)}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm" />
-        <DialogPrimitive.Content className="fixed inset-0 z-50 flex flex-col outline-none" onClick={() => onIndex(null)}>
-          <DialogPrimitive.Title className="sr-only">{a?.name}</DialogPrimitive.Title>
-          <DialogPrimitive.Description className="sr-only">{a?.name}</DialogPrimitive.Description>
-          {a && (
-            <>
-              <div className="flex h-12 shrink-0 items-center gap-3 px-4 text-white/80" onClick={(e) => e.stopPropagation()}>
-                <span className="truncate text-[13px] font-medium">{a.name}</span>
-                <span className="text-[12px] text-white/50 tabular-nums">
-                  {index! + 1} / {images.length}
-                </span>
-                <a href={a.url} download={a.name} className="ml-auto grid size-8 place-items-center rounded-lg hover:bg-white/10" aria-label={t('attach.download')}>
-                  <Download size={16} />
-                </a>
-                <DialogPrimitive.Close className="grid size-8 place-items-center rounded-lg hover:bg-white/10" aria-label={t('common.close')}>
-                  <X size={17} />
-                </DialogPrimitive.Close>
-              </div>
-              <div className="relative flex min-h-0 flex-1 items-center justify-center px-16 pb-10">
-                <AnimatePresence mode="wait">
-                  <motion.img
-                    key={a.id}
-                    src={a.url}
-                    alt={a.name}
-                    initial={{ opacity: 0, scale: 0.98 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.16 }}
-                    onClick={(e) => e.stopPropagation()}
-                    className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
-                  />
-                </AnimatePresence>
-                {images.length > 1 && (
-                  <>
-                    <button onClick={(e) => (e.stopPropagation(), onIndex((index! - 1 + images.length) % images.length))} className="absolute left-4 grid size-10 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="←">
-                      <ChevronLeft size={20} />
-                    </button>
-                    <button onClick={(e) => (e.stopPropagation(), onIndex((index! + 1) % images.length))} className="absolute right-4 grid size-10 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="→">
-                      <ChevronRight size={20} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
   )
 }
 

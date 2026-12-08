@@ -33,6 +33,7 @@ import { api, ApiFailure, errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { subscribe } from '@/lib/live'
 import { dateTime, day } from '@/lib/time'
+import { Lightbox } from './Lightbox'
 import { Markdown, MarkdownEditor } from './Markdown'
 import { ActivityList, Attachments, Checklists, Comments, Links, Subtasks, useUploader } from './sections'
 
@@ -51,6 +52,8 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
   const [missing, setMissing] = useState(false)
   const [tick, setTick] = useState(0)
   const [dropping, setDropping] = useState(false)
+  /** The image viewer opened from the cover: an index into the card's images. */
+  const [viewing, setViewing] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -113,6 +116,7 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
   }
 
   const column = snap.columns.find((c) => c.id === card.columnId)
+  const images = card.attachments.filter((x) => x.image)
   const labels = [...new Set([...snap.labels, ...card.labels])].sort((a, b) => a.localeCompare(b))
 
   return (
@@ -218,10 +222,15 @@ export function Detail({ cardKey, snap, onClose, onOpen, onChanged }: Props) {
 
       <div className="flex-1 overflow-y-auto px-6 pt-6 pb-12">
         {card.cover && (
-          <div className="mb-5 overflow-hidden rounded-xl border border-line bg-surface-2">
+          <button
+            onClick={() => setViewing(images.findIndex((x) => x.id === card.cover!.attachmentId))}
+            aria-label={t('card.viewCover')}
+            className="mb-5 block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface-2"
+          >
             <img src={card.cover.url} alt="" className="max-h-[200px] w-full object-cover" draggable={false} />
-          </div>
+          </button>
         )}
+        <Lightbox images={images} index={viewing !== null && viewing >= 0 ? viewing : null} onIndex={setViewing} />
         <Title value={card.title} onSave={(title) => patch({ title })} />
 
         <div className="mt-5 flex flex-wrap gap-1">
