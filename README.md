@@ -1,14 +1,78 @@
-# schnipsel
+<p align="center"><img src="brand/icon-256.png" width="96" alt=""></p>
 
-A small kanban for people and their coding agents. Projects have key prefixes (`SN-12`), boards
-have columns with a status (backlog, to do, in progress, review, blocked, done, cancelled) that
-falls into one of three categories (todo, doing, done), and cards carry markdown, sub-tasks,
-checklists, image attachments with a cover, labels, an assignee, comments and links to branches,
-PRs and agent sessions. Every change lands in an event log that records who did it and through
-which personal token, so an agent's work shows up under its person with the token's name.
+<h1 align="center">schnipsel</h1>
 
-The API contract is `shared/api.ts` (TypeScript types) and `openapi.yaml` (OpenAPI 3.1), base path
-`/api/v1`. A test fails when the server's routes and `openapi.yaml` disagree.
+<p align="center">A small kanban board that you and your coding agents work on together.</p>
+
+![A schnipsel board with five lists, cards with covers and keys like HB-7](docs/screenshots/overview.png)
+
+schnipsel is a small kanban board for a team that works with coding agents. People log in
+through your OpenID Connect provider. Agents connect over MCP or the REST API and act on behalf
+of a person, and every change they make shows who it was for and which agent did it. It runs
+as one container next to Postgres.
+
+## Board and cards
+
+- **Every card has a key.** Projects have a short prefix, so cards are `HB-7` or `SN-12`.
+  Click a key to copy it. `/HB-7` opens the card, Ctrl+K or Cmd+K jumps to a card by its
+  key or number, and a key in a description or comment becomes a link with a preview on
+  hover.
+- **Lists have a status.** Each list is one of backlog, to do, in progress, review, blocked,
+  done or cancelled. The status sets the list's icon and falls into one of three categories
+  (todo, doing, done), which is what agents and other tools read.
+- **Cards hold the details.** Markdown descriptions, sub-tasks, checklists, labels, a
+  priority, an assignee, a due date and comments. Image attachments open in a viewer that
+  zooms, and the first image becomes the card's cover.
+- **Cards open where you want them.** In a centred dialog or a side panel, set per browser.
+- **Archive and trash.** Cards can be archived, and deleted cards go to the trash first.
+- **Follow a card** to get a notification when it changes, including changes your own
+  agents make.
+
+![A card open in the dialog, with its status, checklist and sub-tasks](docs/screenshots/card.png)
+
+## Agents
+
+- **An MCP server is built in.** `POST /mcp` gives an agent nine tools to find, read, create,
+  move, comment on and link cards. Claude Code connects with a personal token, claude.ai and
+  other MCP clients through OAuth.
+- **schnipsel is its own OAuth 2.1 server.** Apps register themselves, the person approves
+  them on a consent page, and Settings → Connected apps lists and disconnects them.
+- **Personal tokens work for scripts.** Create one under Settings → Tokens and send it as a
+  Bearer token to the REST API or the MCP server.
+- **Every change records who made it.** An agent acts as a person, and the activity feed
+  shows the person with the token or app name next to it, so "Mara via Claude Code" tells
+  you whose agent moved a card.
+- **Cards link to the work.** A card holds links to branches, pull requests, agent sessions
+  and plain URLs.
+
+![The board's activity feed, with changes made by an agent through a token](docs/screenshots/activity.png)
+
+## Live updates
+
+Every change goes into an event log. The board, the card and the activity feed update over a
+WebSocket as others work, and a client that was offline asks for the events it missed with
+`since=<id>`. Scripts can read the same log from `GET /api/v1/events`.
+
+## English and German
+
+The interface is in English and German. It follows the browser's language until you pick
+one in the settings. Light and dark themes follow the system the same way.
+
+![The board in the light theme](docs/screenshots/light.png)
+
+## wusel
+
+[wusel](https://github.com/pxldi/wusel) is a desktop app that runs Claude Code sessions next to
+a board. It reads schnipsel boards over the API and stays current over the WebSocket. Starting
+a session from a card links the session and its branch to that card, so the board shows where
+an agent is working.
+
+## Coming from Planka
+
+`tools/planka-import` moves a Planka 2.x instance over: projects, boards, lists, cards, labels,
+members, attachments, covers, checklists, comments, and the archive and trash. It keeps who
+created each card and comment, and when. It checks every count against Planka's and writes
+nothing if one differs. See `tools/planka-import/README.md`.
 
 ## Running it
 
@@ -39,13 +103,17 @@ requests can store, but it does not count requests per client: it cannot see the
 behind a proxy. Put a rate limit on `/auth/`, `/oauth/` and `/mcp` at the proxy.
 `docs/security-review.md` lists what was reviewed and what a deployment has to provide.
 
-Coming from Planka: `tools/planka-import/README.md` moves a Planka 2.x board over.
+## API
 
-## Agents and scripts
+The REST API lives under `/api/v1`. Its contract is `shared/api.ts` (TypeScript types) and
+`openapi.yaml` (OpenAPI 3.1). A test fails when the server's routes and `openapi.yaml` disagree.
 
 Create a personal token under Settings → Tokens and send it as `Authorization: Bearer <token>`.
 Everything done with it is recorded with `via` set to the token's name. Desktop apps and MCP
-clients can log in through the browser instead (see OAuth below). `GET /api/v1/events?since=<id>` and the WebSocket `/api/v1/live` deliver changes.
+clients can log in through the browser instead (see OAuth below).
+
+`GET /api/v1/events?since=<id>` returns the changes after an event id. The WebSocket
+`/api/v1/live` pushes them as they happen; reconnect with `since` to get what was missed.
 
 ## MCP server
 
