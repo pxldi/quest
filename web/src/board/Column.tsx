@@ -1,8 +1,9 @@
 // A board column, as in wusel: status dot, name, count, then a quiet droppable well.
 import { useDroppable } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import NumberFlow from '@number-flow/react'
-import { ChevronsRightLeft, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronsRightLeft, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import { STATUS_IDS, STATUSES, statusOf, type Card, type Column as ColumnT, type ColumnStatus } from '../../../shared/api.ts'
@@ -24,7 +25,8 @@ import { SortableCard } from './Card'
 
 interface Props {
   column: ColumnT
-  columns: ColumnT[]
+  /** Whether this is the rightmost list, so it cannot move right. */
+  last: boolean
   keys: string[]
   cards: Record<string, Card>
   dragging: boolean
@@ -50,6 +52,36 @@ interface Props {
   onRename: (column: ColumnT) => void
   onDelete: (column: ColumnT) => void
   onStatus: (column: ColumnT, status: ColumnStatus) => void
+  /** Moves the list one place left (-1) or right (1). */
+  onShift: (column: ColumnT, by: -1 | 1) => void
+}
+
+/**
+ * A list as a sortable item of the board. Like the card's SortableNode it is thin: dnd-kit
+ * re-renders it on every change of the drag target, and its child, the memoised Column, stays.
+ * A drag starts only on the list's header or its folded strip, not on a card or a button.
+ */
+export function SortableList({ id, folded, children }: { id: number; folded: boolean; children: React.ReactNode }) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: `list:${id}` })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      onPointerDown={(e) => {
+        const target = e.target as Element
+        const handle = target.closest('[data-list-handle]')
+        const control = target.closest('button, a, input, textarea')
+        if (handle && (!control || control === handle)) listeners?.onPointerDown?.(e)
+      }}
+      className={[
+        'flex h-full transition-opacity',
+        folded ? 'w-11 shrink-0' : 'max-w-[360px] min-w-[260px] flex-1 basis-0',
+        isDragging ? 'opacity-40' : '',
+      ].join(' ')}
+    >
+      {children}
+    </div>
+  )
 }
 
 // `cards` holds the whole board and changes with every snapshot; only this column's entries matter.
@@ -76,7 +108,7 @@ export const Column = memo(function Column(p: Props) {
         initial={p.firstPaint ? { opacity: 0, y: 10 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: p.firstPaint ? p.index * 0.04 : 0 }}
-        className="flex h-full w-11 shrink-0 flex-col"
+        className="flex h-full w-full flex-col"
         aria-label={column.name}
       >
         <Strip column={column} count={keys.length} color={look.color} highlight={highlight} dragging={p.dragging} onExpand={() => p.onToggle(column.id)}>
@@ -91,10 +123,11 @@ export const Column = memo(function Column(p: Props) {
       initial={p.firstPaint ? { opacity: 0, y: 10 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: p.firstPaint ? p.index * 0.04 : 0 }}
-      className="group/col flex h-full max-w-[360px] min-w-[260px] flex-1 basis-0 flex-col"
+      className="group/col flex h-full w-full min-w-0 flex-col"
       aria-label={column.name}
     >
-      <header className="flex h-9 items-center gap-2 px-2.5">
+      {/* The header is the handle that drags the whole list (see SortableList in BoardView). */}
+      <header data-list-handle className="flex h-9 cursor-grab items-center gap-2 px-2.5 active:cursor-grabbing">
         {/* The status icon doubles as the quickest way to change the status. */}
         <DropdownMenu>
           <Tip label={`${t('status.label')}: ${t(`status.${status}`)}`}>
@@ -150,6 +183,12 @@ export const Column = memo(function Column(p: Props) {
                   <StatusItems value={status} onChange={(s) => p.onStatus(column, s)} />
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              <DropdownMenuItem disabled={p.index === 0} onSelect={() => p.onShift(column, -1)}>
+                <ArrowLeft /> {t('board.moveLeft')}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={p.last} onSelect={() => p.onShift(column, 1)}>
+                <ArrowRight /> {t('board.moveRight')}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" disabled={keys.length > 0} onSelect={() => p.onDelete(column)}>
                 <Trash2 /> {t('board.deleteColumn')}
@@ -176,7 +215,6 @@ export const Column = memo(function Column(p: Props) {
                   index={i}
                   firstPaint={p.firstPaint}
                   selected={p.selected === k}
-                  columns={p.columns}
                   onOpen={p.onOpen}
                   onMove={p.onMove}
                   onArchive={p.onArchive}
@@ -271,6 +309,7 @@ function Strip({
   return (
     <button
       ref={setNodeRef}
+      data-list-handle
       onClick={onExpand}
       aria-label={t('board.expandList', { name: column.name })}
       aria-expanded={false}

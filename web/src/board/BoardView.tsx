@@ -1,5 +1,6 @@
 // The board page: header, columns with drag and drop, and the card detail pane on the right.
 import {
+  closestCenter,
   closestCorners,
   DndContext,
   DragOverlay,
@@ -14,7 +15,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
-import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+import { arrayMove, horizontalListSortingStrategy, SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { Activity, Archive, Blend, ChevronDown, ChevronsRightLeft, Eye, Pencil, Plus, Search, Trash2, User, WifiOff, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -43,17 +44,21 @@ import { useT } from '@/lib/i18n'
 import { remember, toKey } from '@/lib/cards'
 import { boardPath, navigate } from '@/lib/router'
 import { ActivityPane } from './ActivityPane'
-import { CardView } from './Card'
-import { Column } from './Column'
+import { BoardColumns, CardView } from './Card'
+import { Column, SortableList } from './Column'
 import { Detail } from './Detail'
 import { StatePane } from './StatePane'
 import { useBoard } from './useBoard'
 
 type Side = 'archived' | 'trashed' | 'activity' | null
 
-// The column under the pointer wins, and within it the card under the pointer. closestCorners
-// alone pulls a drop over an empty column towards the nearest card in the next one.
-const collision: CollisionDetection = (args) => {
+// A list drag (`list:` ids) sees only the lists, a card drag only the columns and cards.
+// For a card, the column under the pointer wins, and within it the card under the pointer.
+// closestCorners alone pulls a drop over an empty column towards the nearest card in the next one.
+const collision: CollisionDetection = (all) => {
+  const isList = String(all.active.id).startsWith('list:')
+  const args = { ...all, droppableContainers: all.droppableContainers.filter((c) => String(c.id).startsWith('list:') === isList) }
+  if (isList) return closestCenter(args)
   const hits = pointerWithin(args)
   if (!hits.length) return closestCorners(args)
   const cards = hits.filter((h) => !String(h.id).startsWith('col:'))
@@ -167,6 +172,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
   // --- drag and drop ------------------------------------------------------------------------
   const [order, setOrder] = useState<Record<number, string[]> | null>(null)
   const [active, setActive] = useState<string | null>(null)
+  const [activeList, setActiveList] = useState<number | null>(null)
   const [overCol, setOverCol] = useState<number | null>(null)
   const origin = useRef<number | null>(null)
   const lists = order ?? base
@@ -180,13 +186,15 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
 
   function onDragStart(e: DragStartEvent) {
     const key = String(e.active.id)
+    // A list drag changes no state until the drop; dnd-kit moves the lists meanwhile.
+    if (key.startsWith('list:')) return setActiveList(Number(key.slice(5)))
     setActive(key)
     setOrder(base)
     origin.current = containerOf(key, base)
   }
 
   function onDragOver(e: DragOverEvent) {
-    if (!e.over) return
+    if (!e.over || String(e.active.id).startsWith('list:')) return
     const key = String(e.active.id)
     const from = containerOf(key)
     const to = containerOf(String(e.over.id))
@@ -204,6 +212,12 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
 
   async function onDragEnd(e: DragEndEvent) {
     const key = String(e.active.id)
+    if (key.startsWith('list:')) {
+      setActiveList(null)
+      const to = snap?.columns.findIndex((c) => `list:${c.id}` === String(e.over?.id)) ?? -1
+      if (to >= 0) await moveList(Number(key.slice(5)), to)
+      return
+    }
     const cur = lists
     setActive(null)
     setOverCol(null)
@@ -286,6 +300,22 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     void refetch()
   })
 
+  /** Puts a list at `to` among the board's lists: at once on screen, then through the API. */
+  const moveList = useStable(async (id: number, to: number) => {
+    const from = snap?.columns.findIndex((c) => c.id === id) ?? -1
+    if (from < 0 || from === to) return
+    setSnap((s) => (s ? { ...s, columns: arrayMove(s.columns, from, to).map((c, i) => (c.position === i ? c : { ...c, position: i })) } : s))
+    await api.patch(`/columns/${id}`, { position: to }).catch((err) => {
+      toast.error(errorText(err))
+      void refetch()
+    })
+  })
+  const onShift = useStable((c: ColumnT, by: -1 | 1) => {
+    const i = snap?.columns.findIndex((x) => x.id === c.id) ?? -1
+    if (i >= 0) void moveList(c.id, i + by)
+  })
+  const listIds = useMemo(() => (snap?.columns ?? []).map((c) => `list:${c.id}`), [snap?.columns])
+
   if (error) {
     return (
       <div className="grid flex-1 place-items-center px-6 text-center text-[13px] text-fg-3">
@@ -296,6 +326,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
   if (!snap) return <BoardSkeleton />
 
   const activeCard = active ? cards[active] : null
+  const listCol = activeList !== null ? snap.columns.find((c) => c.id === activeList) : undefined
   const cardCount = snap.cards.length
 
   return (
@@ -423,17 +454,20 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
           onDragOver={onDragOver}
           onDragEnd={(e) => void onDragEnd(e)}
           onDragCancel={() => {
+            setActiveList(null)
             setActive(null)
             setOrder(null)
             setOverCol(null)
           }}
         >
           <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pt-3 pb-4">
+            <BoardColumns.Provider value={snap.columns}>
+            <SortableContext id="lists" items={listIds} strategy={horizontalListSortingStrategy}>
             {snap.columns.map((col, i) => (
+              <SortableList key={col.id} id={col.id} folded={folds(col) && !unfolded.includes(col.id)}>
               <Column
-                key={col.id}
                 column={col}
-                columns={snap.columns}
+                last={i === snap.columns.length - 1}
                 keys={lists[col.id] ?? NONE}
                 cards={cards}
                 dragging={active !== null}
@@ -456,8 +490,12 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
                 onRename={setRenameCol}
                 onDelete={onDelete}
                 onStatus={onStatus}
+                onShift={onShift}
               />
+              </SortableList>
             ))}
+            </SortableContext>
+            </BoardColumns.Provider>
             <button
               onClick={() => setAddCol(true)}
               className="mt-9 flex h-10 w-[220px] shrink-0 items-center gap-1.5 rounded-xl border border-dashed border-line-strong px-3 text-[12.5px] text-fg-3 transition-colors hover:border-[var(--ring)] hover:text-fg"
@@ -469,6 +507,21 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
             {activeCard ? (
               <div className="w-[284px]">
                 <CardView card={activeCard} lifted />
+              </div>
+            ) : listCol && folds(listCol) && !unfolded.includes(listCol.id) ? (
+              // A folded list moves as its strip, so the ghost sits under the pointer.
+              <div className="flex h-full w-11 flex-col items-center gap-2 rounded-xl border border-line-strong bg-surface pt-2 shadow-[var(--shadow-lift)]">
+                <span className="grid size-6 place-items-center">
+                  <StatusIcon look={statusLook(listCol)} />
+                </span>
+                <span className="text-[12px] tabular-nums text-fg-3">{(lists[listCol.id] ?? NONE).length}</span>
+                <span className="text-[13px] font-semibold text-fg [writing-mode:vertical-rl]">{listCol.name}</span>
+              </div>
+            ) : listCol ? (
+              <div className="flex h-10 w-[260px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-3 shadow-[var(--shadow-lift)]">
+                <StatusIcon look={statusLook(listCol)} />
+                <span className="truncate text-[13px] font-semibold text-fg">{listCol.name}</span>
+                <span className="text-[12px] tabular-nums text-fg-3">{(lists[listCol.id] ?? NONE).length}</span>
               </div>
             ) : null}
           </DragOverlay>

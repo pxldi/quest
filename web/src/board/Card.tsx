@@ -3,7 +3,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Archive, CalendarDays, Copy, MessageSquare, PanelRight, Paperclip, Trash2 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { memo, useCallback, type HTMLAttributes, type Ref } from 'react'
+import { createContext, memo, useCallback, useContext, type HTMLAttributes, type Ref } from 'react'
 import { toast } from 'sonner'
 import type { Card, Column } from '../../../shared/api.ts'
 import { Avatar, ChecklistIcon, LabelPill, PriorityIcon, ProgressPie, StatusIcon, statusLook } from '@/components/bits'
@@ -123,12 +123,17 @@ export const CardView = memo(function CardView({ card, lifted, ghost, selected }
   )
 })
 
+/**
+ * The board's lists, for the "Move to" submenu. A context, so that a change of the lists (a
+ * rename, a new order) renders only an open menu, and not every card on the board.
+ */
+export const BoardColumns = createContext<Column[]>([])
+
 interface SortableProps {
   card: Card
   index: number
   firstPaint: boolean
   selected: boolean
-  columns: Column[]
   onOpen: (key: string) => void
   onMove: (key: string, columnId: number) => void
   onArchive: (key: string) => void
@@ -142,7 +147,6 @@ const sameFace = (a: Card, b: Card) => a === b || JSON.stringify({ ...a, positio
 const sameCard = (a: SortableProps, b: SortableProps) =>
   sameFace(a.card, b.card) &&
   a.selected === b.selected &&
-  a.columns === b.columns &&
   a.onOpen === b.onOpen &&
   a.onMove === b.onMove &&
   a.onArchive === b.onArchive &&
@@ -152,7 +156,7 @@ const sameCard = (a: SortableProps, b: SortableProps) =>
  * A card on the board with its context menu. dnd-kit re-renders every sortable on each change of
  * the drag target, so only the thin SortableNode inside uses it; this part stays memoised.
  */
-export const SortableCard = memo(function SortableCard({ card, index, firstPaint, selected, columns, onOpen, onMove, onArchive, onTrash }: SortableProps) {
+export const SortableCard = memo(function SortableCard({ card, index, firstPaint, selected, onOpen, onMove, onArchive, onTrash }: SortableProps) {
   const t = useT()
   return (
     <ContextMenu>
@@ -181,20 +185,7 @@ export const SortableCard = memo(function SortableCard({ card, index, firstPaint
           <ContextMenuShortcut className="font-mono">{card.key}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <StatusIcon look={statusLook(columns.find((c) => c.id === card.columnId) ?? card)} size={14} />
-            {t('card.moveTo')}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent className="w-48">
-            {columns.map((c) => (
-              <ContextMenuItem key={c.id} disabled={c.id === card.columnId} onSelect={() => onMove(card.key, c.id)}>
-                <StatusIcon look={statusLook(c)} size={14} />
-                {c.name}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
+        <MoveTo card={card} onMove={onMove} />
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => onArchive(card.key)}>
           <Archive /> {t('card.archive')}
@@ -206,6 +197,28 @@ export const SortableCard = memo(function SortableCard({ card, index, firstPaint
     </ContextMenu>
   )
 }, sameCard)
+
+/** Rendered only while the card's menu is open, so only then does it follow the lists. */
+function MoveTo({ card, onMove }: { card: Card; onMove: (key: string, columnId: number) => void }) {
+  const t = useT()
+  const columns = useContext(BoardColumns)
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>
+        <StatusIcon look={statusLook(columns.find((c) => c.id === card.columnId) ?? card)} size={14} />
+        {t('card.moveTo')}
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent className="w-48">
+        {columns.map((c) => (
+          <ContextMenuItem key={c.id} disabled={c.id === card.columnId} onSelect={() => onMove(card.key, c.id)}>
+            <StatusIcon look={statusLook(c)} size={14} />
+            {c.name}
+          </ContextMenuItem>
+        ))}
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  )
+}
 
 type NodeProps = Omit<HTMLAttributes<HTMLDivElement>, 'id'> & {
   id: string
