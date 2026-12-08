@@ -1,4 +1,6 @@
-// One test per finding in docs/security-review.md. Each failed before its fix.
+// Tests for the fixed findings in docs/security-review.md. The ones that name a finding failed
+// before its fix; a few are controls that must keep passing (a healthy socket stays open,
+// attachment bytes keep their own policy).
 import assert from 'node:assert/strict'
 import net from 'node:net'
 import { after, before, describe, test } from 'node:test'
@@ -43,6 +45,21 @@ function socket(srv: TestServer, headers: Record<string, string>) {
   return { ws, opened, closed }
 }
 
+/**
+ * Errors nothing caught. The test runner survives them, a server does not, so the tests about
+ * requests that ended the process assert that none arrived while they ran.
+ */
+const uncaught: string[] = []
+process.on('uncaughtException', (err) => void uncaught.push(String(err)))
+process.on('unhandledRejection', (err) => void uncaught.push(String(err)))
+async function noneUncaught<T>(fn: () => Promise<T>): Promise<T> {
+  const before = uncaught.length
+  const out = await fn()
+  await new Promise((r) => setTimeout(r, 150))
+  assert.deepEqual(uncaught.slice(before), [], 'uncaught errors')
+  return out
+}
+
 const within = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
   Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what}: nothing after ${ms} ms`)), ms))])
 
@@ -56,33 +73,37 @@ describe('requests that used to end the process', () => {
   })
   after(() => srv.close())
 
-  test('a request target that is not a URL gets 400', async () => {
-    for (const target of ['//', '//[', '/\\[']) {
-      const res = await raw(srv, `GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)
-      assert.match(res, /^HTTP\/1\.1 400 /, `GET ${target}`)
-    }
-  })
+  test('a request target that is not a URL gets 400', () =>
+    noneUncaught(async () => {
+      for (const target of ['//', '//[', '/\\[']) {
+        const res = await raw(srv, `GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)
+        assert.match(res, /^HTTP\/1\.1 400 /, `GET ${target}`)
+      }
+    }))
 
-  test('an upgrade with such a target gets 400', async () => {
-    const res = await raw(srv, `GET // HTTP/1.1\r\nHost: x\r\n${UPGRADE}\r\n`)
-    assert.match(res, /^HTTP\/1\.1 400 /)
-  })
+  test('an upgrade with such a target gets 400', () =>
+    noneUncaught(async () => {
+      const res = await raw(srv, `GET // HTTP/1.1\r\nHost: x\r\n${UPGRADE}\r\n`)
+      assert.match(res, /^HTTP\/1\.1 400 /)
+    }))
 
-  test('a frame over the size limit closes that socket only', async () => {
-    const live = socket(srv, { cookie, origin: srv.base })
-    await live.opened
-    live.ws.send('x'.repeat(5000))
-    assert.equal(await within(live.closed, 2000, 'close'), 1009)
-    assert.equal((await fetch(`${srv.base}/healthz`)).status, 200)
-  })
+  test('a frame over the size limit closes that socket only', () =>
+    noneUncaught(async () => {
+      const live = socket(srv, { cookie, origin: srv.base })
+      await live.opened
+      live.ws.send('x'.repeat(5000))
+      assert.equal(await within(live.closed, 2000, 'close'), 1009)
+    }))
 
-  test('a client that resets during the upgrade does no harm', async () => {
-    for (const ms of [0, 1, 2, 5]) {
-      await raw(srv, `GET /api/v1/live HTTP/1.1\r\nHost: x\r\nCookie: ${cookie}\r\nOrigin: ${srv.base}\r\n${UPGRADE}\r\n`, { resetAfterMs: ms })
-    }
-    await new Promise((r) => setTimeout(r, 100))
-    assert.equal((await fetch(`${srv.base}/healthz`)).status, 200)
-  })
+  test('a client that resets during the upgrade does no harm', () =>
+    noneUncaught(async () => {
+      // No valid credential is needed: any bearer token makes the server look it up, and the
+      // reset lands while it waits for the database.
+      for (let i = 0; i < 12; i++) {
+        const credential = i % 2 ? `Cookie: ${cookie}\r\nOrigin: ${srv.base}` : 'Authorization: Bearer nope'
+        await raw(srv, `GET /api/v1/live HTTP/1.1\r\nHost: x\r\n${credential}\r\n${UPGRADE}\r\n`, { resetAfterMs: i % 4 })
+      }
+    }))
 
   test('malformed percent-encoding is a 400, not a 500', async () => {
     assert.match(await raw(srv, 'GET /%zz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'), /^HTTP\/1\.1 400 /)
@@ -166,8 +187,8 @@ describe('OIDC login hardening', () => {
   }
 
   test('the return path cannot leave the site', async () => {
-    // A browser drops tabs and newlines from a URL and reads a backslash as a slash, so each of
-    // these is `//evil.example` to it: another host.
+    // A browser drops tabs from a URL, so the first is `//evil.example` to it: another host. The
+    // others must not become one when the path is normalized (`/.//host` turns into `//host`).
     for (const bad of ['/\t/evil.example', '/\n/evil.example', '/.//evil.example', '/\\evil.example', '/x/..//evil.example', 'https://evil.example/']) {
       const res = await login(bad)
       assert.equal(res.status, 302)
