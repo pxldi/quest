@@ -1,10 +1,11 @@
 // One WebSocket to /api/v1/live for the whole app. Views subscribe to events; after a reconnect
 // they get `resync`, because the server replays events but not what a view derived from them.
-import type { LiveMessage, Notification, SchnipselEvent } from '../../../shared/api.ts'
+import type { CursorMessage, LiveClientMessage, LiveMessage, Notification, SchnipselEvent } from '../../../shared/api.ts'
 
 type Listener = {
   event?: (e: SchnipselEvent) => void
   notification?: (n: Notification) => void
+  cursor?: (m: CursorMessage) => void
   resync?: () => void
   status?: (online: boolean) => void
 }
@@ -16,6 +17,8 @@ let retry = 0
 let stopped = false
 let online = false
 let reconnecting = false
+/** The board this tab shows. The server forgets it when the socket closes, so hello sends it again. */
+let board: number | null = null
 
 function setOnline(v: boolean) {
   if (online === v) return
@@ -35,6 +38,7 @@ function connect() {
       retry = 0
       setOnline(true)
       if (lastEventId === null) lastEventId = msg.lastEventId
+      if (board !== null) send({ t: 'join', boardId: board })
       if (reconnecting) {
         reconnecting = false
         listeners.forEach((l) => l.resync?.())
@@ -46,6 +50,8 @@ function connect() {
       listeners.forEach((l) => l.event?.(msg.event))
     } else if (msg.t === 'notification') {
       listeners.forEach((l) => l.notification?.(msg.notification))
+    } else if (msg.t === 'cursor') {
+      listeners.forEach((l) => l.cursor?.(msg))
     }
   }
   sock.onclose = () => {
@@ -75,4 +81,16 @@ export function subscribe(l: Listener): () => void {
 
 export function isOnline(): boolean {
   return online
+}
+
+/** Sends a frame when the socket is open; a frame sent while it is down is dropped. */
+export function send(m: LiveClientMessage): void {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m))
+}
+
+/** Tells the server which board this tab shows, or none, so pointers go to the right people. */
+export function setBoard(id: number | null): void {
+  if (board === id) return
+  board = id
+  send({ t: 'join', boardId: id })
 }

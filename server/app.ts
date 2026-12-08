@@ -15,6 +15,8 @@ export interface App {
   server: Server
   db: Db
   bus: Bus
+  /** How many sockets are on a board, for tests. */
+  viewers(boardId: number): number
   close(): Promise<void>
 }
 
@@ -141,6 +143,7 @@ export function createApp(config: Config, db: Db = createPool(config.databaseUrl
     server,
     db,
     bus,
+    viewers: live.viewers,
     async close() {
       live.close()
       server.closeAllConnections()

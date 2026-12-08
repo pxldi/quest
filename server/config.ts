@@ -26,6 +26,8 @@ export interface Config {
   dataDir: string
   /** How often an open /live socket is pinged and its credential checked again. */
   liveCheckMs: number
+  /** Cursor messages one /live socket may send: a bucket of `burst` that refills at `perSecond`. */
+  cursorRate: { perSecond: number; burst: number }
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -51,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDir: env.WEB_DIR ?? new URL('../dist/web', import.meta.url).pathname,
     dataDir: resolve(env.DATA_DIR ?? 'data'),
     liveCheckMs: 30_000,
+    cursorRate: { perSecond: 30, burst: 40 },
   }
 }
 

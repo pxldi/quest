@@ -661,8 +661,17 @@ paths:
         must send its own origin; other clients send `Authorization: Bearer <token>`.
         Server messages are JSON `LiveMessage`s: first `{ "t": "hello", "me": Me, "lastEventId": n }`,
         then every event after `since` (when given) as `{ "t": "event", "event": Event }`, then new
-        events as they commit. The server sends a WebSocket ping every 30 s. Clients send nothing;
-        a frame over 4 KiB closes the socket with 1009.
+        events as they commit. The server sends a WebSocket ping every 30 s. A frame over 4 KiB
+        closes the socket with 1009.
+
+        Live cursors: a client on a board may send `LiveClientMessage`s. `{ "t": "join", "boardId": n }`
+        names the board it shows (`null`: none); a board in a project the caller is not a member of
+        is ignored. Then `{ "t": "cursor", "at": CursorAt | null, "drag": CursorDrag | null, "ts": n }`
+        about 20 times a second while the pointer moves. The server relays each one as a `cursor`
+        message to the other people on the same board, never to the sender's own sockets, and
+        stores nothing. It drops a socket's frames past 30 a second (bursts of 40). When a pointer
+        leaves, its socket changes board or closes, or its person leaves the project, the others
+        get a `cursor` message with `at: null`. Clients that never join get no cursor messages.
 
         Every 30 s the server checks the credential the socket was opened with. When it no longer
         counts (logout, a revoked token, a disconnected app, or an OAuth access token that expired
@@ -1183,6 +1192,64 @@ components:
           properties:
             t: { const: notification }
             notification: { $ref: '#/components/schemas/Notification' }
+        - type: object
+          description: Another person's pointer on the board this socket joined.
+          required: [t, boardId, sid, person, at, drag, ts]
+          properties:
+            t: { const: cursor }
+            boardId: { type: integer }
+            sid: { type: integer, description: The sending connection. }
+            person:
+              type: object
+              required: [id, username, name, avatarUrl]
+              properties:
+                id: { type: integer }
+                username: { type: string }
+                name: { type: string }
+                avatarUrl: { type: [string, 'null'] }
+            at:
+              description: null when the pointer left the board or its connection closed.
+              oneOf: [{ $ref: '#/components/schemas/CursorAt' }, { type: 'null' }]
+            drag:
+              oneOf: [{ $ref: '#/components/schemas/CursorDrag' }, { type: 'null' }]
+            ts: { type: integer, description: "The sender's clock in ms, for spacing its positions." }
+
+    CursorAt:
+      description: |
+        Over a card: its key and the offset in fractions of its box. Over a list: the column id,
+        x as a fraction of its width and y in pixels from the top of its scrolling content.
+      oneOf:
+        - type: object
+          required: [card, x, y]
+          properties: { card: { type: string }, x: { type: number }, y: { type: number } }
+        - type: object
+          required: [col, x, y]
+          properties: { col: { type: integer }, x: { type: number }, y: { type: number } }
+
+    CursorDrag:
+      description: What the pointer drags, a card or a list, and the pointer's offset in pixels inside it.
+      oneOf:
+        - type: object
+          required: [card, dx, dy]
+          properties: { card: { type: string }, dx: { type: number }, dy: { type: number } }
+        - type: object
+          required: [col, dx, dy]
+          properties: { col: { type: integer }, dx: { type: number }, dy: { type: number } }
+
+    LiveClientMessage:
+      oneOf:
+        - type: object
+          required: [t, boardId]
+          properties:
+            t: { const: join }
+            boardId: { type: [integer, 'null'] }
+        - type: object
+          required: [t, at, drag, ts]
+          properties:
+            t: { const: cursor }
+            at: { oneOf: [{ $ref: '#/components/schemas/CursorAt' }, { type: 'null' }] }
+            drag: { oneOf: [{ $ref: '#/components/schemas/CursorDrag' }, { type: 'null' }] }
+            ts: { type: number }
 
     SearchResult:
       type: object

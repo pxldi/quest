@@ -122,7 +122,7 @@ export function ChecklistIcon({ done, total, size = 12 }: { done: number; total:
 
 const HUES = [28, 42, 160, 200, 225, 265, 300, 340]
 
-function hue(seed: string): number {
+export function hue(seed: string): number {
   let h = 0
   for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return HUES[h % HUES.length]

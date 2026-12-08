@@ -570,6 +570,45 @@ export type LiveMessage =
   | { t: 'hello'; me: Me; lastEventId: number }
   | { t: 'event'; event: SchnipselEvent }
   | { t: 'notification'; notification: Notification }
+  | CursorMessage
+
+// ---------------------------------------------------------------------------------------------
+// Live cursors
+//
+// A browser on a board sends `join`, then its pointer about 20 times a second. The server relays
+// each position to the other people on the same board and stores nothing. Positions are anchored
+// to what the pointer is over, because columns scroll on their own and folding and filters differ
+// between browsers.
+
+/**
+ * Where a pointer is. Over a card: the card's key and the offset in fractions of its box. Over a
+ * column: the column id, x as a fraction of its width and y in pixels from the column's top.
+ */
+export type CursorAt = { card: string; x: number; y: number } | { col: number; x: number; y: number }
+
+/**
+ * What the pointer drags: a card by key or a list by column id, with the pointer's offset in
+ * pixels inside the dragged element, so the ghost sits under the pointer as it does for the sender.
+ */
+export type CursorDrag = { card: string; dx: number; dy: number } | { col: number; dx: number; dy: number }
+
+/** Messages a client sends on /live. Anything else is ignored. */
+export type LiveClientMessage =
+  | { t: 'join'; boardId: number | null }
+  /** `at: null` hides the pointer (it left the board). `ts` is the sender's clock in ms. */
+  | { t: 'cursor'; at: CursorAt | null; drag: CursorDrag | null; ts: number }
+
+/** A pointer relayed to the other people on the board. `sid` names the sending connection. */
+export interface CursorMessage {
+  t: 'cursor'
+  boardId: number
+  sid: number
+  person: Pick<Person, 'id' | 'username' | 'name' | 'avatarUrl'>
+  /** null: the pointer left the board, or its connection closed. */
+  at: CursorAt | null
+  drag: CursorDrag | null
+  ts: number
+}
 
 // ---------------------------------------------------------------------------------------------
 // Search

@@ -53,6 +53,10 @@ Every change goes into an event log. The board, the card and the activity feed u
 WebSocket as others work, and a client that was offline asks for the events it missed with
 `since=<id>`. Scripts can read the same log from `GET /api/v1/events`.
 
+On a board you see the others' pointers with their names, and while someone drags a card a
+see-through copy of it follows their pointer. Pointers go over the same WebSocket to the people
+on that board only, and the server keeps none of them.
+
 ## English and German
 
 The interface is in English and German. It follows the browser's language until you pick

@@ -46,6 +46,7 @@ import { boardPath, navigate } from '@/lib/router'
 import { ActivityPane } from './ActivityPane'
 import { BoardColumns, CardView } from './Card'
 import { Column, SortableList } from './Column'
+import { Cursors, setCursorDrag, useCursorSender } from './Cursors'
 import { Detail } from './Detail'
 import { StatePane } from './StatePane'
 import { useBoard } from './useBoard'
@@ -108,6 +109,8 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     return !!col && folds(col) && !unfolded.includes(id)
   }
   const filterRef = useRef<HTMLInputElement>(null)
+  const boardRef = useRef<HTMLDivElement>(null)
+  useCursorSender(boardId, boardRef)
 
   useEffect(() => {
     localStorage.setItem('lastBoard', String(boardId))
@@ -186,11 +189,30 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
 
   function onDragStart(e: DragStartEvent) {
     const key = String(e.active.id)
+    reportDrag(e)
     // A list drag changes no state until the drop; dnd-kit moves the lists meanwhile.
     if (key.startsWith('list:')) return setActiveList(Number(key.slice(5)))
     setActive(key)
     setOrder(base)
     origin.current = containerOf(key, base)
+  }
+
+  /**
+   * The others see what this pointer drags, held where it was grabbed. A keyboard lift has no
+   * pointer to show. dnd-kit measures the dragged node after onDragStart, so the box comes from
+   * the DOM.
+   */
+  function reportDrag(e: DragStartEvent) {
+    const key = String(e.active.id)
+    const list = key.startsWith('list:') ? Number(key.slice(5)) : null
+    const sel = list !== null ? `[data-col="${list}"]` : `[data-key="${CSS.escape(key)}"]`
+    const box = boardRef.current?.querySelector(sel)?.getBoundingClientRect()
+    const at = e.activatorEvent
+    if (!at || !('clientX' in at) || !box) return
+    const p = at as PointerEvent
+    const dx = Math.max(0, p.clientX - box.left)
+    const dy = Math.max(0, p.clientY - box.top)
+    setCursorDrag(list !== null ? { col: list, dx, dy } : { card: key, dx, dy })
   }
 
   function onDragOver(e: DragOverEvent) {
@@ -212,6 +234,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
 
   async function onDragEnd(e: DragEndEvent) {
     const key = String(e.active.id)
+    setCursorDrag(null)
     if (key.startsWith('list:')) {
       setActiveList(null)
       const to = snap?.columns.findIndex((c) => `list:${c.id}` === String(e.over?.id)) ?? -1
@@ -331,7 +354,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <header className="@container/head flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 whitespace-nowrap">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -454,13 +477,14 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
           onDragOver={onDragOver}
           onDragEnd={(e) => void onDragEnd(e)}
           onDragCancel={() => {
+            setCursorDrag(null)
             setActiveList(null)
             setActive(null)
             setOrder(null)
             setOverCol(null)
           }}
         >
-          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pt-3 pb-4">
+          <div ref={boardRef} className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pt-3 pb-4">
             <BoardColumns.Provider value={snap.columns}>
             <SortableContext id="lists" items={listIds} strategy={horizontalListSortingStrategy}>
             {snap.columns.map((col, i) => (
@@ -526,6 +550,7 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
             ) : null}
           </DragOverlay>
         </DndContext>
+        <Cursors boardId={boardId} root={boardRef} cards={cards} columns={snap.columns} />
       </div>
 
       <AnimatePresence initial={false}>

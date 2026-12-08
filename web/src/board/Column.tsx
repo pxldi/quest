@@ -110,6 +110,7 @@ export const Column = memo(function Column(p: Props) {
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: p.firstPaint ? p.index * 0.04 : 0 }}
         className="flex h-full w-full flex-col"
         aria-label={column.name}
+        data-col={column.id}
       >
         <Strip column={column} count={keys.length} color={look.color} highlight={highlight} dragging={p.dragging} onExpand={() => p.onToggle(column.id)}>
           <StatusIcon look={look} />
@@ -125,6 +126,7 @@ export const Column = memo(function Column(p: Props) {
       transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: p.firstPaint ? p.index * 0.04 : 0 }}
       className="group/col flex h-full w-full min-w-0 flex-col"
       aria-label={column.name}
+      data-col={column.id}
     >
       {/* The header is the handle that drags the whole list (see SortableList in BoardView). */}
       <header data-list-handle className="flex h-9 cursor-grab items-center gap-2 px-2.5 active:cursor-grabbing">
@@ -268,6 +270,7 @@ function Well({ columnId, color, highlight, dragging, children }: { columnId: nu
   return (
     <div
       ref={setNodeRef}
+      data-well
       className="relative flex-1 overflow-y-auto rounded-xl p-1.5 transition-[background-color,box-shadow] duration-200"
       style={{
         background: highlight
