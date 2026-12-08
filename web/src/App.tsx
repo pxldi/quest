@@ -5,6 +5,7 @@ import type { Me, NotificationsPage, ProjectWithBoards } from '../../shared/api.
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { BoardView } from './board/BoardView'
 import { Connect } from './pages/Connect'
+import { Consent, ConsentError } from './pages/Consent'
 import { Login } from './pages/Login'
 import { Settings } from './pages/Settings'
 import { Sidebar } from './Sidebar'
@@ -44,7 +45,9 @@ export function App() {
   }, [])
 
   let body
-  if (me === undefined) body = <Splash text={t('app.loading')} />
+  // A bad OAuth request is shown without a login: there is nothing to approve.
+  if (path === '/oauth/consent' && query.get('error')) body = <ConsentError kind={query.get('error')!} />
+  else if (me === undefined) body = <Splash text={t('app.loading')} />
   else if (me === null) body = <Login />
   else body = <Shell me={me} />
 
@@ -61,7 +64,12 @@ export function App() {
 }
 
 function Redirect({ to }: { to: string }) {
-  useEffect(() => navigate(to.startsWith('/') && !to.startsWith('//') ? to : '/', { replace: true }), [to])
+  useEffect(() => {
+    const safe = to.startsWith('/') && !to.startsWith('//') && !to.startsWith('/\\') ? to : '/'
+    // The OAuth authorize endpoint is the server's, not a page of this app.
+    if (safe.startsWith('/oauth/authorize')) location.replace(safe)
+    else navigate(safe, { replace: true })
+  }, [to])
   return null
 }
 
@@ -161,12 +169,8 @@ function Shell({ me }: { me: Me }) {
   // The sidebar marks the board an open card is on.
   const navRoute: Route = route.name === 'card' && target && target !== 'missing' ? { name: 'board', ...target } : route
 
-  if (route.name === 'connect') {
-    return (
-      <Ctx.Provider value={state}>
-        <Connect />
-      </Ctx.Provider>
-    )
+  if (route.name === 'connect' || route.name === 'consent') {
+    return <Ctx.Provider value={state}>{route.name === 'connect' ? <Connect /> : <Consent />}</Ctx.Provider>
   }
 
   return (

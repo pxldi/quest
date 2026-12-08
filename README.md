@@ -18,6 +18,7 @@ It applies its own migrations on start.
 |---|---|---|
 | `DATABASE_URL` | yes | `postgres://user:password@host:5432/schnipsel` |
 | `PUBLIC_URL` | yes | The URL people open, e.g. `https://kanban.example.com`. The OIDC redirect URI and the cookie's `Secure` flag come from it. |
+| `MCP_PUBLIC_URL` | no | A second host name for the MCP endpoint and the OAuth endpoints apps call, e.g. `https://kanban-mcp.example.com`. Defaults to `PUBLIC_URL`. |
 | `OIDC_ISSUER` | yes | The issuer URL of your OpenID Connect provider, e.g. `https://id.example.com/application/o/schnipsel/` |
 | `OIDC_CLIENT_ID` | yes | The client id |
 | `OIDC_CLIENT_SECRET` | yes | The client secret (confidential client, authorization code flow with PKCE) |
@@ -34,9 +35,137 @@ provider must put that claim into the ID token or the userinfo response.
 ## Agents and scripts
 
 Create a personal token under Settings → Tokens and send it as `Authorization: Bearer <token>`.
-Everything done with it is recorded with `via` set to the token's name. Desktop clients can get a
-token without copy and paste through `${PUBLIC_URL}/connect` (see the description at the top of
-`openapi.yaml`). `GET /api/v1/events?since=<id>` and the WebSocket `/api/v1/live` deliver changes.
+Everything done with it is recorded with `via` set to the token's name. Desktop apps and MCP
+clients can log in through the browser instead (see OAuth below). `GET /api/v1/events?since=<id>` and the WebSocket `/api/v1/live` deliver changes.
+
+## MCP server
+
+`POST /mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable
+HTTP, stateless, JSON responses). Its tools:
+
+| Tool | Does |
+|---|---|
+| `boards` | Lists projects and boards; with `board`, its columns, cards, sub-tasks and members |
+| `search` | Finds cards by key or words |
+| `card` | One card by key (`SN-12`): fields, description, sub-tasks, checklists, links, comments |
+| `create_card` | Creates a card or a sub-task |
+| `update_card` | Changes title, description, priority, labels, assignee, due date, parent, archived |
+| `move_card` | Moves a card to a column (name, id or category) |
+| `comment` | Comments on a card |
+| `link` | Links a branch, PR, agent session or URL to a card |
+| `checklist` | Adds checklist items and ticks or unticks them |
+
+Each tool calls the same handlers as the REST API with the caller's identity, so a tool sees only
+the projects the person is a member of. Results are short text that names cards by key.
+
+`/mcp` takes an OAuth access token or a personal token as `Authorization: Bearer`. It never
+accepts the session cookie. Without a token it answers 401 with
+`WWW-Authenticate: Bearer resource_metadata="<url>/.well-known/oauth-protected-resource/mcp"`, which
+is how an MCP client such as claude.ai finds the OAuth server and starts the login.
+
+Claude Code with a personal token:
+
+```bash
+claude mcp add --transport http schnipsel https://kanban.example.com/mcp --header "Authorization: Bearer sn_..."
+```
+
+### OAuth
+
+schnipsel is its own OAuth 2.1 authorization server. An app registers itself, the person logs in
+with the usual OIDC login and approves the app on a consent page, and the app gets tokens that act
+as that person. Everything the app does is recorded with `via` set to the name chosen on the
+consent page: the redirect host for web apps (`claude.ai`), the registered name for desktop apps.
+The person sees and disconnects apps under Settings → Connected apps.
+
+| Endpoint | Host | Purpose |
+|---|---|---|
+| `GET /.well-known/oauth-protected-resource` (also `.../mcp`) | either | RFC 9728: the resource and its authorization server |
+| `GET /.well-known/oauth-authorization-server` (also `.../mcp`) | either | RFC 8414: the endpoints below |
+| `POST /oauth/register` | either | RFC 7591 dynamic client registration |
+| `GET /oauth/authorize` | `PUBLIC_URL` | Authorization code with PKCE (`S256` only); redirects to the login and the consent page |
+| `POST /oauth/token` | either | `authorization_code` and `refresh_token` grants, form-encoded |
+| `POST /oauth/revoke` | either | RFC 7009: ends the connection |
+
+The metadata names the host it was fetched from, so a client that starts at `MCP_PUBLIC_URL`
+uses that host for registration and tokens. The authorization endpoint is always on `PUBLIC_URL`,
+because the session cookie and the OIDC callback live there: the person's browser must reach
+`PUBLIC_URL` to approve an app. Access tokens (`sna_...`) last one hour. Refresh tokens (`snr_...`)
+last 30 days and change on every use; the old one stops working at once.
+
+Redirect URIs must be `https`, or `http` on `127.0.0.1`, `localhost` or `[::1]`. A loopback
+redirect URI matches with any port, so a desktop app registers once and listens on whatever port
+is free at login time.
+
+### Desktop apps: log in through the browser
+
+A desktop app gets a token without copy and paste. Every URL below is on `PUBLIC_URL`.
+
+1. Register once and keep the `client_id`:
+
+   ```http
+   POST /oauth/register
+   Content-Type: application/json
+
+   {"client_name": "My desktop app", "redirect_uris": ["http://127.0.0.1/callback"], "token_endpoint_auth_method": "none"}
+   ```
+
+2. Listen on `http://127.0.0.1:<free port>/callback`. Make a PKCE verifier (43 to 128 characters
+   of `A-Z a-z 0-9 - . _ ~`) and its challenge, `base64url(sha256(verifier))`, and a random `state`.
+3. Open the browser at
+
+   ```
+   /oauth/authorize?response_type=code&client_id=<client_id>
+     &redirect_uri=http://127.0.0.1:<port>/callback
+     &code_challenge=<challenge>&code_challenge_method=S256&state=<state>
+   ```
+
+   The person logs in if needed and approves the app.
+4. The browser arrives at `http://127.0.0.1:<port>/callback?code=<code>&state=<state>`, or with
+   `error=access_denied`. Check `state`. The code is good for two minutes and one exchange.
+5. Exchange it:
+
+   ```http
+   POST /oauth/token
+   Content-Type: application/x-www-form-urlencoded
+
+   grant_type=authorization_code&code=<code>&client_id=<client_id>
+   &redirect_uri=http://127.0.0.1:<port>/callback&code_verifier=<verifier>
+   ```
+
+   The answer is `{"access_token": "sna_...", "token_type": "Bearer", "expires_in": 3600,
+   "refresh_token": "snr_..."}`. The access token works on `/api/v1`, the WebSocket `/api/v1/live`
+   and `/mcp`.
+6. Before the hour is up, or after a 401, refresh and store both new tokens:
+
+   ```http
+   POST /oauth/token
+   Content-Type: application/x-www-form-urlencoded
+
+   grant_type=refresh_token&refresh_token=<refresh token>&client_id=<client_id>
+   ```
+
+   `invalid_grant` means the person disconnected the app or 30 days passed unused: start again at
+   step 2. If the server answers `invalid_client` to the authorize step (shown in the browser) or the
+   token request, register again.
+
+To log out, `POST /oauth/revoke` with `token=<either token>&client_id=<client_id>`.
+
+`/connect` (see `openapi.yaml`) still hands out a personal token that never expires, for clients
+that cannot refresh.
+
+### Deployment
+
+Route these paths to the app on the `MCP_PUBLIC_URL` host, and nothing else:
+
+- `/mcp`
+- `/.well-known/` (the metadata documents)
+- `/oauth/` (registration, token and revocation; `/oauth/authorize` there only redirects to
+  `PUBLIC_URL`)
+
+The `PUBLIC_URL` host serves everything, including `/oauth/authorize` and the consent page
+`/oauth/consent`. An MCP client's servers call `/mcp`, `/.well-known/` and `/oauth/` on
+`MCP_PUBLIC_URL`; the person's browser calls `/oauth/authorize` on `PUBLIC_URL`. For claude.ai, add
+`${MCP_PUBLIC_URL}/mcp` as a custom connector with no client id: claude.ai registers itself.
 
 ## Development
 

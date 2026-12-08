@@ -1,8 +1,8 @@
-// Appearance, language and personal tokens.
-import { Bot, Check, Copy, KeyRound, Monitor, Moon, Sun } from 'lucide-react'
+// Appearance, language, personal tokens and apps connected through OAuth.
+import { Bot, Check, Copy, KeyRound, Monitor, Moon, Plug, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import type { ApiToken, CreatedToken } from '../../../shared/api.ts'
+import type { ApiToken, Connection, CreatedToken } from '../../../shared/api.ts'
 import { Avatar, GhostButton, inputClass, PrimaryButton } from '@/components/bits'
 import { useConfirm } from '@/components/FormDialog'
 import { useApp } from '../App'
@@ -59,6 +59,8 @@ export function Settings() {
           </Group>
 
           <Tokens />
+
+          <Connections />
         </div>
       </div>
     </div>
@@ -171,6 +173,47 @@ function Tokens() {
               }}
             >
               {t('settings.revoke')}
+            </GhostButton>
+          </li>
+        ))}
+      </ul>
+      {confirmNode}
+    </Group>
+  )
+}
+
+function Connections() {
+  const t = useT()
+  const [list, setList] = useState<Connection[] | null>(null)
+  const [confirmNode, confirm] = useConfirm()
+  const load = () => api.get<Connection[]>('/connections').then(setList)
+  useEffect(() => void load(), [])
+
+  return (
+    <Group title={t('settings.connections')} hint={t('settings.connectionsHint')}>
+      <ul className="overflow-hidden rounded-xl border border-line">
+        {list?.length === 0 && <li className="px-4 py-3 text-[12.5px] text-fg-3">{t('settings.noConnections')}</li>}
+        {list?.map((c) => (
+          <li key={c.id} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-agent-soft text-agent">
+              <Plug size={14} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-medium text-fg">{c.name}</div>
+              <div className="truncate text-[11.5px] text-fg-3">
+                <span className="font-mono">{c.redirectHost}</span> · <span title={dateTime(c.createdAt)}>{ago(c.createdAt)}</span> ·{' '}
+                {c.lastUsedAt ? t('settings.lastUsed', { when: ago(c.lastUsedAt) }) : t('settings.neverUsed')}
+              </div>
+            </div>
+            <GhostButton
+              danger
+              onClick={async () => {
+                if (!(await confirm({ title: t('settings.disconnect'), body: t('settings.confirmDisconnect', { name: c.name }), action: t('settings.disconnect') }))) return
+                await api.del(`/connections/${c.id}`).catch((err) => toast.error(errorText(err)))
+                void load()
+              }}
+            >
+              {t('settings.disconnect')}
             </GhostButton>
           </li>
         ))}

@@ -27,6 +27,23 @@ info:
     `redirect_uri?token=<secret>&state=<state>`. Only `http://127.0.0.1` and `http://localhost`
     redirect URIs are accepted.
 
+    **OAuth 2.1 for apps.** MCP clients and desktop apps can get tokens without copy and paste.
+    `GET /.well-known/oauth-authorization-server` (RFC 8414) and
+    `GET /.well-known/oauth-protected-resource` (RFC 9728, also at `.../mcp`) describe it.
+    - `POST /oauth/register` (RFC 7591): dynamic client registration. Redirect URIs must be https,
+      or http on `127.0.0.1`, `localhost` or `[::1]` (any port at login time). No auth.
+    - `GET /oauth/authorize`: authorization code with PKCE (`S256` only). The person logs in,
+      approves the app on `/oauth/consent`, and the browser goes to `redirect_uri?code=&state=`.
+    - `POST /oauth/token` (form-encoded): `authorization_code` and `refresh_token` grants. Access
+      tokens (`sna_...`) last one hour, refresh tokens (`snr_...`) 30 days and change on every use.
+    - `POST /oauth/revoke` (RFC 7009): ends the connection.
+    An access token works as `Authorization: Bearer` on this API, `/live` and `/mcp`. Everything
+    done with it is recorded with `via` set to the name the person gave the connection.
+
+    **MCP.** `POST /mcp` is a Model Context Protocol server (Streamable HTTP, stateless, JSON
+    responses). It takes an OAuth access token or a personal token, never the session cookie, and
+    answers 401 with `WWW-Authenticate: Bearer resource_metadata="..."` without one.
+
     **Live updates.** `GET /live` upgrades to a WebSocket (see the path for the protocol).
 servers:
   - url: /api/v1
@@ -84,6 +101,53 @@ paths:
       responses:
         '204': { description: Revoked }
         '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /connections:
+    get:
+      operationId: listConnections
+      summary: Apps the caller connected through OAuth
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Connection' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /connections/{id}:
+    delete:
+      operationId: revokeConnection
+      summary: Disconnect an app; its access and refresh tokens stop working at once
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Revoked }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /oauth/requests/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      operationId: getAuthorizationRequest
+      summary: A pending OAuth authorization request, for the consent page. Browser session only.
+      security:
+        - session: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationRequest' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: decideAuthorizationRequest
+      summary: Approve or deny a pending OAuth authorization request. Browser session only.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationDecision' } } }
+      responses:
+        '200': { description: Where the browser goes next, content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationResult' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
 
   /projects:
@@ -614,7 +678,7 @@ components:
     bearer:
       type: http
       scheme: bearer
-      description: Personal token from POST /tokens (`sn_...`)
+      description: Personal token from POST /tokens (`sn_...`) or an OAuth access token (`sna_...`)
 
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: integer } }
@@ -684,6 +748,39 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
+
+    Connection:
+      type: object
+      required: [id, name, clientName, redirectHost, createdAt, lastUsedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string, description: Shown as `via` on everything the app does }
+        clientName: { type: string, description: The name the app registered with }
+        redirectHost: { type: string }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        lastUsedAt: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+
+    AuthorizationRequest:
+      type: object
+      required: [id, clientName, redirectUri, suggestedName]
+      properties:
+        id: { type: string }
+        clientName: { type: string }
+        redirectUri: { type: string }
+        suggestedName: { type: string }
+
+    AuthorizationDecision:
+      type: object
+      required: [approve]
+      properties:
+        approve: { type: boolean }
+        name: { type: string, maxLength: 100, description: The connection's name (`via`) }
+
+    AuthorizationResult:
+      type: object
+      required: [redirect]
+      properties:
+        redirect: { type: string, description: 'The app''s redirect URI with code and state, or with error=access_denied' }
 
     Project:
       type: object
