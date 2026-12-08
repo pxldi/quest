@@ -101,6 +101,13 @@ export interface AuthorizationRequest {
   redirectUri: string
   /** The name the connection gets unless the person changes it. */
   suggestedName: string
+  /**
+   * Who is asking, in a form the app cannot fake: the host its codes go to for an https app. A
+   * desktop app on a loopback address has only the name it registered with.
+   */
+  displayName: string
+  /** The app receives its code on this computer (http on a loopback address). */
+  loopback: boolean
 }
 
 /** POST /oauth/requests/:id */

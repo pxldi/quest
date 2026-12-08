@@ -6,7 +6,7 @@ info:
     A small kanban for people and agents. `shared/api.ts` holds the same types for TypeScript
     clients; a test fails when the server's routes and this file disagree.
 
-    **Auth.** Every endpoint needs either the browser session cookie (`schnipsel_session`) or
+    **Auth.** Every endpoint needs either the browser session cookie (`__Host-schnipsel_session` over https, `schnipsel_session` over http) or
     `Authorization: Bearer <token>` with a personal token from `POST /tokens`. Everything done with
     a token is recorded with `via` set to the token's name.
 
@@ -661,7 +661,13 @@ paths:
         must send its own origin; other clients send `Authorization: Bearer <token>`.
         Server messages are JSON `LiveMessage`s: first `{ "t": "hello", "me": Me, "lastEventId": n }`,
         then every event after `since` (when given) as `{ "t": "event", "event": Event }`, then new
-        events as they commit. The server sends a WebSocket ping every 30 s. Clients send nothing.
+        events as they commit. The server sends a WebSocket ping every 30 s. Clients send nothing;
+        a frame over 4 KiB closes the socket with 1009.
+
+        Every 30 s the server checks the credential the socket was opened with. When it no longer
+        counts (logout, a revoked token, a disconnected app, or an OAuth access token that expired
+        or was replaced by a refresh) the socket closes with code 4401. An OAuth client refreshes
+        its token and reconnects with `since`.
       parameters:
         - { name: since, in: query, required: false, schema: { type: integer } }
       responses:
@@ -674,7 +680,8 @@ components:
     session:
       type: apiKey
       in: cookie
-      name: schnipsel_session
+      name: __Host-schnipsel_session
+      description: Named `schnipsel_session` when `PUBLIC_URL` is http (development).
     bearer:
       type: http
       scheme: bearer
@@ -762,12 +769,14 @@ components:
 
     AuthorizationRequest:
       type: object
-      required: [id, clientName, redirectUri, suggestedName]
+      required: [id, clientName, redirectUri, suggestedName, displayName, loopback]
       properties:
         id: { type: string }
-        clientName: { type: string }
+        clientName: { type: string, description: 'The name the app registered with. Anyone can register any name.' }
         redirectUri: { type: string }
         suggestedName: { type: string }
+        displayName: { type: string, description: 'Who is asking: the redirect host for an https app, the registered name for a loopback app.' }
+        loopback: { type: boolean }
 
     AuthorizationDecision:
       type: object

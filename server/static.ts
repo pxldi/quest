@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
 import { extname, join, normalize } from 'node:path'
+import { decodePath } from './http.ts'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -20,7 +21,7 @@ const TYPES: Record<string, string> = {
 
 /** Serves the built UI. Unknown paths get index.html, so client-side routes survive a reload. */
 export async function serveStatic(webDir: string, pathname: string, res: ServerResponse): Promise<void> {
-  const rel = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '')
+  const rel = normalize(decodePath(pathname)).replace(/^(\.\.[/\\])+/, '')
   let file = join(webDir, rel)
   if (!file.startsWith(webDir)) file = join(webDir, 'index.html')
   let info = await stat(file).catch(() => null)
@@ -39,7 +40,8 @@ export async function serveStatic(webDir: string, pathname: string, res: ServerR
     'content-length': info.size,
     // Vite puts a content hash in every asset name; index.html must always be fresh.
     'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'x-content-type-options': 'nosniff',
   })
-  createReadStream(file).pipe(res)
+  const stream = createReadStream(file)
+  stream.once('error', () => res.destroy())
+  stream.pipe(res)
 }

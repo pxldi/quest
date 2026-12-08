@@ -3,7 +3,8 @@ import type pg from 'pg'
 import type { Attachment, Board, Card, CardDetail, Category, Checklist, Column, Comment, Link, Person, Priority, Project, ProjectWithBoards } from '../shared/api.ts'
 import { toPerson, type UserRow } from './auth.ts'
 import type { Db } from './db.ts'
-import { notFound } from './http.ts'
+import { isHttpUrl } from '../shared/urls.ts'
+import { HttpError, notFound } from './http.ts'
 
 export type Q = Db | pg.PoolClient
 
@@ -106,10 +107,21 @@ export async function boardById(db: Q, userId: number, id: number): Promise<{ bo
 
 export async function columnById(db: Q, userId: number, id: number): Promise<{ column: ColumnRow; board: BoardRow; project: ProjectRow }> {
   const { rows } = await db.query<{ board_id: number }>('select board_id from columns where id = $1', [id])
-  if (!rows[0]) throw notFound(`No column ${id}`)
-  const { board, project } = await boardById(db, userId, rows[0].board_id)
+  // Someone else's column answers exactly like one that does not exist.
+  const found = rows[0]
+    ? await boardById(db, userId, rows[0].board_id).catch((err) => {
+        if (err instanceof HttpError) return null
+        throw err
+      })
+    : null
+  if (!found) throw notFound(`No column ${id}`)
+  const { board, project } = found
   const column = (await db.query<ColumnRow>('select * from columns where id = $1', [id])).rows[0]
   return { column, board, project }
+}
+
+export async function isMember(db: Q, userId: number, projectId: number): Promise<boolean> {
+  return !!(await db.query('select 1 from project_members where project_id = $1 and user_id = $2', [projectId, userId])).rowCount
 }
 
 export async function columnsOf(db: Q, boardId: number): Promise<ColumnRow[]> {
@@ -175,7 +187,8 @@ export function toLink(r: LinkRow, cardKey: string, who: Map<number, Person>): L
     cardKey,
     kind: r.kind,
     ref: r.ref,
-    url: r.url,
+    // The API takes only http(s); a row written past it (an import) must not hand a browser anything else.
+    url: isHttpUrl(r.url) ? r.url : null,
     title: r.title,
     createdBy: who.get(r.created_by)!,
     via: r.via,

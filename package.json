@@ -1,6 +1,6 @@
 {
   "name": "schnipsel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Minimal kanban for people and agents",
   "type": "module",

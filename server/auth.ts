@@ -2,14 +2,24 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import * as oidc from 'openid-client'
 import type { ApiToken, CreatedToken, Person } from '../shared/api.ts'
+import { safeLocalPath } from '../shared/urls.ts'
 import type { Config } from './config.ts'
 import type { Db } from './db.ts'
 import { badRequest, cookie, forbidden, HttpError, notFound, parseCookies, unauthorized, type Reply } from './http.ts'
 
-export const SESSION_COOKIE = 'schnipsel_session'
-const LOGIN_COOKIE = 'schnipsel_login'
 const SESSION_DAYS = 30
 const LOGIN_STATE_MINUTES = 10
+/** Logins in flight at once. Past this the oldest go, so requests to /auth/login cannot fill the table. */
+const MAX_LOGIN_STATES = 2000
+
+/**
+ * Over https the cookies carry the `__Host-` prefix: a browser then accepts them only from this
+ * exact host, so another application on a sibling subdomain cannot plant a session or a login
+ * state of its own choosing here.
+ */
+const cookieName = (config: Config, name: string) => (secure(config) ? `__Host-${name}` : name)
+export const sessionCookieName = (config: Config) => cookieName(config, 'schnipsel_session')
+const loginCookieName = (config: Config) => cookieName(config, 'schnipsel_login')
 
 export interface UserRow {
   id: number
@@ -20,11 +30,31 @@ export interface UserRow {
   avatar_url: string | null
 }
 
+/** The stored row a caller proved, so a long-lived connection can ask later whether it still counts. */
+export type Credential =
+  | { type: 'session'; hash: string }
+  | { type: 'token'; id: number }
+  /** An OAuth access token: gone when the app is disconnected, when it refreshes, or after an hour. */
+  | { type: 'access'; hash: string }
+
 /** Who is calling and how. `via` is the token's name, null for the browser session. */
 export interface Auth {
   user: UserRow
   via: string | null
   kind: 'session' | 'token'
+  /** Absent only for callers that never came through a request (the import tool). */
+  credential?: Credential
+}
+
+/** Whether the credential would still authenticate a request. Reads only: it renews nothing. */
+export async function credentialValid(db: Db, c: Credential): Promise<boolean> {
+  const sql =
+    c.type === 'session'
+      ? 'select 1 from sessions where id_hash = $1 and expires_at > now()'
+      : c.type === 'token'
+        ? 'select 1 from api_tokens where id = $1 and revoked_at is null'
+        : 'select 1 from oauth_grants where access_hash = $1 and access_expires_at > now()'
+  return !!(await db.query(sql, [c.type === 'token' ? c.id : c.hash])).rowCount
 }
 
 export function toPerson(u: UserRow): Person {
@@ -38,8 +68,9 @@ export const random = (bytes: number) => randomBytes(bytes).toString('base64url'
 
 export async function createSession(db: Db, config: Config, userId: number): Promise<string> {
   const id = random(32)
+  await db.query('delete from sessions where expires_at < now()')
   await db.query(`insert into sessions (id_hash, user_id, expires_at) values ($1, $2, now() + interval '${SESSION_DAYS} days')`, [sha256(id), userId])
-  return cookie(SESSION_COOKIE, id, { maxAge: SESSION_DAYS * 86400, secure: secure(config) })
+  return cookie(sessionCookieName(config), id, { maxAge: SESSION_DAYS * 86400, secure: secure(config) })
 }
 
 function secure(config: Config): boolean {
@@ -94,23 +125,24 @@ export const ACCESS_PREFIX = 'sna_'
  * cookie, or null. `bearerOnly` ignores the cookie, for endpoints that other sites' scripts must
  * not reach with the person's browser session.
  */
-export async function authenticate(db: Db, req: IncomingMessage, opts: { bearerOnly?: boolean } = {}): Promise<Auth | null> {
+export async function authenticate(db: Db, config: Config, req: IncomingMessage, opts: { bearerOnly?: boolean } = {}): Promise<Auth | null> {
   const header = req.headers.authorization
   if (header) {
     const m = /^Bearer\s+(\S+)$/i.exec(header)
     if (!m) return null
     if (m[1].startsWith(ACCESS_PREFIX)) {
+      const hash = sha256(m[1])
       const { rows } = await db.query<UserRow & { grant_id: number; grant_name: string; stale: boolean }>(
         `select u.*, g.id as grant_id, g.name as grant_name,
                 (g.last_used_at is null or g.last_used_at < now() - interval '1 minute') as stale
            from oauth_grants g join users u on u.id = g.user_id
           where g.access_hash = $1 and g.access_expires_at > now()`,
-        [sha256(m[1])],
+        [hash],
       )
       const row = rows[0]
       if (!row) return null
       if (row.stale) await db.query('update oauth_grants set last_used_at = now() where id = $1', [row.grant_id])
-      return { user: row, via: row.grant_name, kind: 'token' }
+      return { user: row, via: row.grant_name, kind: 'token', credential: { type: 'access', hash } }
     }
     const { rows } = await db.query<UserRow & { token_id: number; token_name: string; stale: boolean }>(
       `select u.*, t.id as token_id, t.name as token_name,
@@ -122,26 +154,27 @@ export async function authenticate(db: Db, req: IncomingMessage, opts: { bearerO
     const row = rows[0]
     if (!row) return null
     if (row.stale) await db.query('update api_tokens set last_used_at = now() where id = $1', [row.token_id])
-    return { user: row, via: row.token_name, kind: 'token' }
+    return { user: row, via: row.token_name, kind: 'token', credential: { type: 'token', id: row.token_id } }
   }
   if (opts.bearerOnly) return null
-  const sid = parseCookies(req.headers.cookie)[SESSION_COOKIE]
+  const sid = parseCookies(req.headers.cookie)[sessionCookieName(config)]
   if (!sid) return null
+  const hash = sha256(sid)
   const { rows } = await db.query<UserRow & { renew: boolean }>(
     `select u.*, (s.expires_at < now() + interval '${SESSION_DAYS / 2} days') as renew
        from sessions s join users u on u.id = s.user_id
       where s.id_hash = $1 and s.expires_at > now()`,
-    [sha256(sid)],
+    [hash],
   )
   const row = rows[0]
   if (!row) return null
   // Sliding expiry: a session in use stays alive.
-  if (row.renew) await db.query(`update sessions set expires_at = now() + interval '${SESSION_DAYS} days' where id_hash = $1`, [sha256(sid)])
-  return { user: row, via: null, kind: 'session' }
+  if (row.renew) await db.query(`update sessions set expires_at = now() + interval '${SESSION_DAYS} days' where id_hash = $1`, [hash])
+  return { user: row, via: null, kind: 'session', credential: { type: 'session', hash } }
 }
 
-export async function requireAuth(db: Db, req: IncomingMessage): Promise<Auth> {
-  const auth = await authenticate(db, req)
+export async function requireAuth(db: Db, config: Config, req: IncomingMessage): Promise<Auth> {
+  const auth = await authenticate(db, config, req)
   if (!auth) throw unauthorized()
   return auth
 }
@@ -200,6 +233,8 @@ export class Oidc {
     const verifier = oidc.randomPKCECodeVerifier()
     await this.db.query(`delete from login_states where created_at < now() - interval '${LOGIN_STATE_MINUTES} minutes'`)
     await this.db.query('insert into login_states (state, code_verifier, nonce, return_to) values ($1, $2, $3, $4)', [state, verifier, nonce, safeReturn(returnTo)])
+    // Anyone can start a login. The newest ones stay; a flood only pushes out its own rows.
+    await this.db.query('delete from login_states where state in (select state from login_states order by created_at desc offset $1)', [MAX_LOGIN_STATES])
     const url = oidc.buildAuthorizationUrl(client, {
       redirect_uri: this.redirectUri,
       scope: 'openid profile email',
@@ -213,7 +248,7 @@ export class Oidc {
       headers: {
         location: url.href,
         // Binds the login to this browser: a callback with someone else's state is refused.
-        'set-cookie': cookie(LOGIN_COOKIE, state, { maxAge: LOGIN_STATE_MINUTES * 60, secure: secure(this.config), path: '/auth' }),
+        'set-cookie': cookie(loginCookieName(this.config), state, { maxAge: LOGIN_STATE_MINUTES * 60, secure: secure(this.config) }),
       },
     }
   }
@@ -224,7 +259,7 @@ export class Oidc {
       throw forbidden(`Login failed: ${url.searchParams.get('error_description') ?? url.searchParams.get('error')}`)
     }
     const state = url.searchParams.get('state') ?? ''
-    if (!state || parseCookies(req.headers.cookie)[LOGIN_COOKIE] !== state) throw badRequest('Login expired or started in another browser. Try again.')
+    if (!state || parseCookies(req.headers.cookie)[loginCookieName(this.config)] !== state) throw badRequest('Login expired or started in another browser. Try again.')
     const { rows } = await this.db.query<{ code_verifier: string; nonce: string; return_to: string }>(
       `delete from login_states where state = $1 and created_at > now() - interval '${LOGIN_STATE_MINUTES} minutes' returning *`,
       [state],
@@ -265,22 +300,19 @@ export class Oidc {
       status: 302,
       headers: {
         location: pending.return_to,
-        'set-cookie': [session, cookie(LOGIN_COOKIE, '', { maxAge: 0, secure: secure(this.config), path: '/auth' })],
+        'set-cookie': [session, cookie(loginCookieName(this.config), '', { maxAge: 0, secure: secure(this.config) })],
       },
     }
   }
 }
 
 /** Only same-site paths: never an open redirect to another host. */
-export function safeReturn(p: string | null | undefined): string {
-  if (!p || !p.startsWith('/') || p.startsWith('//') || p.startsWith('/\\')) return '/'
-  return p
-}
+export const safeReturn = safeLocalPath
 
 export async function logout(db: Db, config: Config, req: IncomingMessage): Promise<Reply> {
-  const sid = parseCookies(req.headers.cookie)[SESSION_COOKIE]
+  const sid = parseCookies(req.headers.cookie)[sessionCookieName(config)]
   if (sid) await db.query('delete from sessions where id_hash = $1', [sha256(sid)])
-  return { status: 204, headers: { 'set-cookie': cookie(SESSION_COOKIE, '', { maxAge: 0, secure: secure(config) }) } }
+  return { status: 204, headers: { 'set-cookie': cookie(sessionCookieName(config), '', { maxAge: 0, secure: secure(config) }) } }
 }
 
 /** Local development only: log in as anyone, no identity provider. */

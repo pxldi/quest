@@ -82,10 +82,19 @@ export class Router<C> {
       pathMatched = true
       if (route.method !== method) continue
       const params: Record<string, string> = {}
-      route.names.forEach((n, i) => (params[n] = decodeURIComponent(m[i + 1])))
+      route.names.forEach((n, i) => (params[n] = decodePath(m[i + 1])))
       return { route, params }
     }
     return pathMatched ? 'method' : null
+  }
+}
+
+/** decodeURIComponent that answers a malformed escape (`%zz`) with 400 instead of throwing. */
+export function decodePath(s: string): string {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    throw badRequest('The path has a malformed percent-escape')
   }
 }
 
@@ -134,7 +143,8 @@ export function send(res: ServerResponse, reply: Reply): void {
       res.writeHead(reply.status ?? 200, reply.headers)
       stream.pipe(res)
     })
-    stream.once('error', () => sendError(res, notFound('File missing')))
+    // Before the first byte the file is simply missing; after it, only cutting the response is left.
+    stream.once('error', () => (res.headersSent ? res.destroy() : sendError(res, notFound('File missing'))))
     return
   }
   const status = reply.status ?? (reply.body === undefined ? 204 : 200)
@@ -164,7 +174,12 @@ export function parseCookies(header: string | undefined): Record<string, string>
   for (const part of header.split(';')) {
     const i = part.indexOf('=')
     if (i < 0) continue
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim())
+    const value = part.slice(i + 1).trim()
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(value)
+    } catch {
+      // Another application's cookie on the same domain; none of ours is encoded like this.
+    }
   }
   return out
 }

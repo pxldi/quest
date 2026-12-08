@@ -49,7 +49,7 @@ export async function handleMcp(deps: Deps, api: Router<Ctx>, req: IncomingMessa
     // No server-sent stream: the server never starts a message on its own.
     return { status: 405, headers: { ...CORS, allow: 'POST, OPTIONS' }, body: { error: { code: 'bad_request', message: 'Use POST' } } }
   }
-  const auth = await authenticate(deps.db, req, { bearerOnly: true })
+  const auth = await authenticate(deps.db, deps.config, req, { bearerOnly: true })
   if (!auth) {
     const base = baseUrlFor(deps.config, req.headers.host)
     const metadata = `${base}/.well-known/oauth-protected-resource/mcp`

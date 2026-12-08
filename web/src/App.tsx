@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Toaster } from 'sonner'
 import type { Me, NotificationsPage, ProjectWithBoards } from '../../shared/api.ts'
+import { safeLocalPath } from '../../shared/urls.ts'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { BoardView } from './board/BoardView'
 import { Connect } from './pages/Connect'
@@ -65,7 +66,7 @@ export function App() {
 
 function Redirect({ to }: { to: string }) {
   useEffect(() => {
-    const safe = to.startsWith('/') && !to.startsWith('//') && !to.startsWith('/\\') ? to : '/'
+    const safe = safeLocalPath(to)
     // The OAuth authorize endpoint is the server's, not a page of this app.
     if (safe.startsWith('/oauth/authorize')) location.replace(safe)
     else navigate(safe, { replace: true })

@@ -8,6 +8,7 @@ import { CardRef } from '@/components/CardKey'
 import { KEY_RE } from '@/lib/cards'
 import { useT } from '@/lib/i18n'
 import { navigate } from '@/lib/router'
+import { isOwnImage } from '../../../shared/urls.ts'
 
 type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] }
 
@@ -51,6 +52,16 @@ export function Markdown({ text, className = 'prose-md' }: { text: string; class
       <ReactMarkdown
         remarkPlugins={plugins}
         components={{
+          // Only attachments are shown as images. One on another host would be fetched by every
+          // reader, which tells that host who read the card and lets a URL carry data out.
+          img: ({ src, alt }) =>
+            isOwnImage(src) ? (
+              <img src={src} alt={alt ?? ''} loading="lazy" />
+            ) : (
+              <a href={src} target="_blank" rel="noreferrer noopener">
+                {alt || src}
+              </a>
+            ),
           a: ({ href, children }) => {
             const key = href?.slice(1)
             if (key && href === `/${key}` && KEY_RE.test(key)) return <CardRef cardKey={key} />

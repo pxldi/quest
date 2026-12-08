@@ -79,10 +79,14 @@ export function Consent() {
   const target = new URL(req.redirectUri)
   return (
     <Frame>
-      <h1 className="text-[16px] font-semibold tracking-[-0.01em] text-fg">{t('consent.title', { name: req.clientName })}</h1>
-      <p className="mt-2 text-[13px] leading-[1.55] text-fg-2">{t('consent.body', { name: req.clientName })}</p>
+      <h1 className="text-[16px] font-semibold tracking-[-0.01em] text-fg">{t('consent.title', { name: req.displayName })}</h1>
+      <p className="mt-2 text-[13px] leading-[1.55] text-fg-2">{t('consent.body', { name: req.displayName })}</p>
       <p className="mt-3 truncate rounded-md bg-surface-2 px-2 py-1 font-mono text-[11.5px] text-fg-3" title={req.redirectUri}>
         {target.origin}
+      </p>
+      {/* The registered name is the app's own claim, so it never stands in the question above. */}
+      <p className="mt-2 text-[12px] leading-[1.5] text-fg-3">
+        {req.loopback ? t('consent.loopback') : t('consent.selfNamed', { name: req.clientName, host: req.displayName })}
       </p>
       <label className="mt-4 block">
         <span className="text-[12px] font-medium text-fg-2">{t('consent.name')}</span>
