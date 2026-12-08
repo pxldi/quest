@@ -89,6 +89,7 @@ const en = {
   'viewer.fit': 'Fit to screen',
   'card.viewCover': 'View cover image',
   'card.viewImage': 'View image',
+  'menu.confirm': 'Click again to confirm',
 
   'priority.label': 'Priority',
   'priority.none': 'No priority',
@@ -249,6 +250,12 @@ const en = {
   'settings.cardOpen': 'Open cards',
   'settings.cardOpen.modal': 'Centred',
   'settings.cardOpen.panel': 'Side panel',
+  'settings.finished': 'Finished lists',
+  'settings.finished.show': 'Show',
+  'settings.finished.fade': 'Fade',
+  'settings.finished.collapse': 'Collapse',
+  'board.expandList': 'Expand {name}',
+  'board.collapseList': 'Collapse {name}',
   'settings.tokens': 'Personal tokens',
   'settings.tokensHint':
     'A token lets an agent or a script use the API as you. Everything it does is recorded with the token’s name, so you can tell your own work from your agents’.',
@@ -389,6 +396,7 @@ const de: Record<MessageKey, string> = {
   'viewer.fit': 'Einpassen',
   'card.viewCover': 'Titelbild ansehen',
   'card.viewImage': 'Bild ansehen',
+  'menu.confirm': 'Zum Bestätigen erneut klicken',
 
   'priority.label': 'Priorität',
   'priority.none': 'Keine Priorität',
@@ -549,6 +557,12 @@ const de: Record<MessageKey, string> = {
   'settings.cardOpen': 'Karten öffnen',
   'settings.cardOpen.modal': 'Mittig',
   'settings.cardOpen.panel': 'Seitenleiste',
+  'settings.finished': 'Erledigte Listen',
+  'settings.finished.show': 'Zeigen',
+  'settings.finished.fade': 'Abblenden',
+  'settings.finished.collapse': 'Einklappen',
+  'board.expandList': '{name} aufklappen',
+  'board.collapseList': '{name} einklappen',
   'settings.tokens': 'Persönliche Tokens',
   'settings.tokensHint':
     'Mit einem Token nutzt ein Agent oder ein Skript die API in deinem Namen. Alles, was er tut, wird mit dem Namen des Tokens vermerkt, so siehst du, was du selbst gemacht hast und was deine Agents.',

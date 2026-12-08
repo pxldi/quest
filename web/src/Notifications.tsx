@@ -1,5 +1,6 @@
 // The notifications popover: changes on cards the person follows.
 import { CheckCheck } from 'lucide-react'
+import { panel } from '@/components/ui/menu'
 import { useCallback, useEffect, useState } from 'react'
 import type { Notification, NotificationsPage } from '../../shared/api.ts'
 import { Avatar, Who } from '@/components/bits'
@@ -38,7 +39,7 @@ export function Notifications({ onNavigate }: { onNavigate: () => void }) {
   }
 
   return (
-    <div className="flex max-h-[min(560px,80vh)] w-[380px] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
+    <div className={`flex max-h-[min(560px,80vh)] w-[380px] flex-col overflow-hidden ${panel}`}>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3.5">
         <span className="text-[13px] font-semibold text-fg">{t('notif.title')}</span>
         <label className="ml-auto flex items-center gap-1.5 text-[11.5px] text-fg-3">

@@ -1,5 +1,5 @@
 // Appearance, language, how cards open, personal tokens and apps connected through OAuth.
-import { Bot, Check, Copy, KeyRound, Monitor, Moon, PanelRight, Plug, SquareSquare, Sun } from 'lucide-react'
+import { Blend, Bot, Check, ChevronsRightLeft, Copy, Eye, KeyRound, Monitor, Moon, PanelRight, Plug, SquareSquare, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { ApiToken, Connection, CreatedToken } from '../../../shared/api.ts'
@@ -8,6 +8,7 @@ import { useConfirm } from '@/components/FormDialog'
 import { useApp } from '../App'
 import { api, errorText } from '@/lib/api'
 import { setCardOpen, useCardOpen, type CardOpen } from '@/lib/cardOpen'
+import { setFinished, useFinished, type Finished } from '@/lib/finished'
 import { browserLang, langChoice, setLang, useT, type LangChoice } from '@/lib/i18n'
 import { setTheme, useTheme, type ThemeMode } from '@/lib/theme'
 import { ago, dateTime } from '@/lib/time'
@@ -18,6 +19,7 @@ export function Settings() {
   const theme = useTheme()
   const lang = langChoice()
   const cardOpen = useCardOpen()
+  const finished = useFinished()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center border-b border-line px-6">
@@ -67,6 +69,17 @@ export function Settings() {
               options={[
                 ['modal', t('settings.cardOpen.modal'), <SquareSquare key="m" size={14} />],
                 ['panel', t('settings.cardOpen.panel'), <PanelRight key="p" size={14} />],
+              ]}
+            />
+          </Group>
+          <Group title={t('settings.finished')}>
+            <Segmented<Finished>
+              value={finished}
+              onChange={setFinished}
+              options={[
+                ['show', t('settings.finished.show'), <Eye key="s" size={14} />],
+                ['fade', t('settings.finished.fade'), <Blend key="f" size={14} />],
+                ['collapse', t('settings.finished.collapse'), <ChevronsRightLeft key="c" size={14} />],
               ]}
             />
           </Group>

@@ -15,7 +15,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
-import { Activity, Archive, ChevronDown, Pencil, Plus, Search, Trash2, User, WifiOff, X } from 'lucide-react'
+import { Activity, Archive, Blend, ChevronDown, ChevronsRightLeft, Eye, Pencil, Plus, Search, Trash2, User, WifiOff, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -27,12 +27,18 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useApp } from '../App'
 import { api, errorText } from '@/lib/api'
 import { useCardOpen } from '@/lib/cardOpen'
+import { setFinished, useFinished, type Finished } from '@/lib/finished'
 import { useT } from '@/lib/i18n'
 import { remember, toKey } from '@/lib/cards'
 import { boardPath, navigate } from '@/lib/router'
@@ -87,6 +93,15 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
   const [confirmNode, confirm] = useConfirm()
   const firstPaint = useRef(true)
   const modal = useCardOpen() === 'modal'
+  const finished = useFinished()
+  // Finished lists unfolded by a click on their strip, until the page reloads.
+  const [unfolded, setUnfolded] = useState<number[]>([])
+  const toggleFold = useCallback((id: number) => setUnfolded((u) => (u.includes(id) ? u.filter((x) => x !== id) : [...u, id])), [])
+  const folds = (col: ColumnT) => finished === 'collapse' && col.category === 'done'
+  const isFolded = (id: number) => {
+    const col = snap?.columns.find((c) => c.id === id)
+    return !!col && folds(col) && !unfolded.includes(id)
+  }
   const filterRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -176,7 +191,8 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     const from = containerOf(key)
     const to = containerOf(String(e.over.id))
     setOverCol(to)
-    if (from === null || to === null || from === to) return
+    // A folded list shows no cards to make room among; the drop puts the card at its end.
+    if (from === null || to === null || from === to || isFolded(to)) return
     setOrder((prev) => {
       const l = prev ?? base
       const target = [...l[to]]
@@ -193,6 +209,11 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
     setOverCol(null)
     const to = e.over ? containerOf(String(e.over.id)) : null
     if (to === null || !snap) return setOrder(null)
+    if (isFolded(to)) {
+      setOrder(null)
+      if (to !== origin.current) await moveCard(key, to)
+      return
+    }
     let target = cur[to]
     const oldIndex = target.indexOf(key)
     const overIndex = target.indexOf(String(e.over!.id))
@@ -297,9 +318,29 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
               <DropdownMenuItem onSelect={() => setAddCol(true)}>
                 <Plus /> {t('board.addColumn')}
               </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <ChevronsRightLeft /> {t('settings.finished')}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-44">
+                  <DropdownMenuRadioGroup value={finished} onValueChange={(v) => setFinished(v as Finished)}>
+                    <DropdownMenuRadioItem value="show">
+                      <Eye /> {t('settings.finished.show')}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="fade">
+                      <Blend /> {t('settings.finished.fade')}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="collapse">
+                      <ChevronsRightLeft /> {t('settings.finished.collapse')}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
+                // The dialog asks.
+                confirm={false}
                 onSelect={async () => {
                   if (!(await confirm({ title: t('board.delete'), body: snap.board.name, action: t('common.delete') }))) return
                   try {
@@ -402,6 +443,10 @@ export function BoardView({ projectKey, boardId, cardKey }: { projectKey: string
                 index={i}
                 selected={cardKey}
                 composing={composing === col.id}
+                fade={finished === 'fade' && col.category === 'done'}
+                collapsed={folds(col) && !unfolded.includes(col.id)}
+                collapsible={folds(col)}
+                onToggle={toggleFold}
                 onCompose={setComposing}
                 onCreate={onCreate}
                 onOpen={open}

@@ -2,7 +2,7 @@
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import NumberFlow from '@number-flow/react'
-import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronsRightLeft, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import { STATUS_IDS, STATUSES, statusOf, type Card, type Column as ColumnT, type ColumnStatus } from '../../../shared/api.ts'
@@ -34,6 +34,13 @@ interface Props {
   index: number
   selected: string | null
   composing: boolean
+  /** A finished list shown faded: cards at reduced opacity, full on hover. */
+  fade: boolean
+  /** A finished list folded to a narrow strip; a click on it unfolds it. */
+  collapsed: boolean
+  /** Whether finished lists fold, so an unfolded one offers to fold again. */
+  collapsible: boolean
+  onToggle: (columnId: number) => void
   onCompose: (columnId: number | null) => void
   onCreate: (columnId: number, title: string) => Promise<void>
   onOpen: (key: string) => void
@@ -62,6 +69,22 @@ export const Column = memo(function Column(p: Props) {
   const status = statusOf(column.category, column.status)
   const highlight = p.dragging && p.isOver && !p.isOrigin
   const setComposing = (on: boolean) => p.onCompose(on ? column.id : null)
+
+  if (p.collapsed) {
+    return (
+      <motion.section
+        initial={p.firstPaint ? { opacity: 0, y: 10 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: p.firstPaint ? p.index * 0.04 : 0 }}
+        className="flex h-full w-11 shrink-0 flex-col"
+        aria-label={column.name}
+      >
+        <Strip column={column} count={keys.length} color={look.color} highlight={highlight} dragging={p.dragging} onExpand={() => p.onToggle(column.id)}>
+          <StatusIcon look={look} />
+        </Strip>
+      </motion.section>
+    )
+  }
 
   return (
     <motion.section
@@ -93,6 +116,15 @@ export const Column = memo(function Column(p: Props) {
           <NumberFlow value={keys.length} />
         </span>
         <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover/col:opacity-100 focus-within:opacity-100">
+          {p.collapsible && (
+            <button
+              onClick={() => p.onToggle(column.id)}
+              aria-label={t('board.collapseList', { name: column.name })}
+              className="grid size-6 place-items-center rounded-md text-fg-3 hover:bg-surface-2 hover:text-fg"
+            >
+              <ChevronsRightLeft size={14} />
+            </button>
+          )}
           <button
             onClick={() => setComposing(true)}
             aria-label={t('board.addCard')}
@@ -129,7 +161,12 @@ export const Column = memo(function Column(p: Props) {
 
       <Well columnId={column.id} color={look.color} highlight={highlight} dragging={p.dragging}>
         <SortableContext id={`col:${column.id}`} items={keys} strategy={verticalListSortingStrategy}>
-          <div className="flex min-h-full flex-col gap-1.5">
+          <div
+            className={[
+              'flex min-h-full flex-col gap-1.5',
+              p.fade ? '[&>[data-key]]:opacity-50 [&>[data-key]]:transition-opacity [&>[data-key]]:duration-150 [&>[data-key]:focus-visible]:opacity-100 [&>[data-key]:hover]:opacity-100' : '',
+            ].join(' ')}
+          >
             {p.composing && <Composer onDone={() => setComposing(false)} onCreate={(title) => p.onCreate(column.id, title)} />}
             {keys.map((k, i) =>
               p.cards[k] ? (
@@ -205,6 +242,52 @@ function Well({ columnId, color, highlight, dragging, children }: { columnId: nu
     >
       {children}
     </div>
+  )
+}
+
+/**
+ * A collapsed finished list: icon, count and the name running down. It is the column's droppable,
+ * so a card dropped on it moves there.
+ */
+function Strip({
+  column,
+  count,
+  color,
+  highlight,
+  dragging,
+  onExpand,
+  children,
+}: {
+  column: ColumnT
+  count: number
+  color: string
+  highlight: boolean
+  dragging: boolean
+  onExpand: () => void
+  children: React.ReactNode
+}) {
+  const t = useT()
+  const { setNodeRef } = useDroppable({ id: `col:${column.id}`, data: { columnId: column.id } })
+  return (
+    <button
+      ref={setNodeRef}
+      onClick={onExpand}
+      aria-label={t('board.expandList', { name: column.name })}
+      aria-expanded={false}
+      className="flex min-h-0 flex-1 flex-col items-center gap-2 rounded-xl pt-2 pb-3 text-fg-2 transition-[background-color,box-shadow,color] duration-200 hover:text-fg"
+      style={{
+        background: highlight
+          ? `color-mix(in oklab, ${color} 12%, var(--surface-2))`
+          : dragging
+            ? 'var(--surface-2)'
+            : 'color-mix(in oklab, var(--surface-2) 55%, transparent)',
+        boxShadow: highlight ? `inset 0 0 0 1px color-mix(in oklab, ${color} 45%, transparent)` : 'inset 0 0 0 1px transparent',
+      }}
+    >
+      <span className="grid size-6 place-items-center">{children}</span>
+      <span className="text-[12px] tabular-nums text-fg-3">{count}</span>
+      <span className="truncate text-[13px] font-semibold tracking-[-0.005em] [writing-mode:vertical-rl]">{column.name}</span>
+    </button>
   )
 }
 

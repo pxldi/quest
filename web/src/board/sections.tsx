@@ -351,7 +351,7 @@ export function Attachments({
             <Download /> {t('attach.download')}
           </a>
         </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={() => void remove(a)}>
+        <DropdownMenuItem variant="destructive" confirm={false} onSelect={() => void remove(a)}>
           <Trash2 /> {t('attach.delete')}
         </DropdownMenuItem>
       </DropdownMenuContent>

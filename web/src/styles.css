@@ -156,7 +156,7 @@ body {
 }
 
 /* Text fields show focus on their own (a ring on the surrounding box), not with this outline. */
-:focus-visible:not(textarea, input) {
+:focus-visible:not(textarea, input, [role='menu'], [role^='menuitem']) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -310,6 +310,34 @@ a.card-ref:hover {
   border-left: 3px solid var(--border-strong);
   padding-left: 12px;
 }
+/* Menus and popovers open from where they are anchored: scale 0.97 → 1 with a fade, 120 ms. */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.menu-pop {
+  transform-origin: var(--radix-popper-transform-origin, center);
+}
+.menu-pop[data-state='open'] {
+  animation: menu-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.menu-pop[data-state='closed'] {
+  animation: menu-out 120ms ease-in forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-pop[data-state] {
+    animation: none;
+  }
+}
+
 .prose-md img {
   max-width: 100%;
   border-radius: 8px;

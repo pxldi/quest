@@ -95,7 +95,7 @@ export function Sidebar({ route }: { route: Route }) {
             </Popover.Trigger>
           </Tip>
           <Popover.Portal>
-            <Popover.Content side="right" align="end" sideOffset={10} className="z-50 outline-none">
+            <Popover.Content side="right" align="end" sideOffset={10} className="menu-pop z-50 outline-none">
               <Notifications onNavigate={() => setNotifOpen(false)} />
             </Popover.Content>
           </Popover.Portal>
