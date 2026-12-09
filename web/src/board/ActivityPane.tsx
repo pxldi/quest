@@ -1,7 +1,7 @@
 // What happened on this board, newest first, with who did it and through which token.
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { EventsPage, SchnipselEvent } from '../../../shared/api.ts'
+import type { EventsPage, QuestEvent } from '../../../shared/api.ts'
 import { IconButton } from '@/components/bits'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
@@ -10,12 +10,12 @@ import { EventList } from './sections'
 
 export function ActivityPane({ projectKey, boardId, onClose, onOpen }: { projectKey: string; boardId: number; onClose: () => void; onOpen: (key: string) => void }) {
   const t = useT()
-  const [events, setEvents] = useState<SchnipselEvent[] | null>(null)
+  const [events, setEvents] = useState<QuestEvent[] | null>(null)
 
   // The API pages oldest first, so read to the end and keep the last 200 of this board.
   const load = useCallback(async () => {
     let since = 0
-    let kept: SchnipselEvent[] = []
+    let kept: QuestEvent[] = []
     for (let i = 0; i < 20; i++) {
       const page = await api.get<EventsPage>(`/events?project=${projectKey}&since=${since}&limit=1000`)
       kept = [...kept, ...page.events.filter((e) => e.boardId === boardId)].slice(-200)

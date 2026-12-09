@@ -1,4 +1,4 @@
-// Writes an import plan into schnipsel through the server's own pieces: the same tables, the same
+// Writes an import plan into QUEST through the server's own pieces: the same tables, the same
 // file store and the same event log as the API. It writes directly instead of calling the API
 // because the API stamps every write with the caller and the current time, and the import has to
 // keep who wrote each card and comment, and when.
@@ -40,7 +40,7 @@ export interface ImportOptions {
   dataDir: string
   /** Planka's attachment directory, the one that holds `<uploadedFileId>/<filename>`. */
   files: string
-  /** email -> OIDC sub, for people who have not logged in to schnipsel yet but whose sub is known. */
+  /** email -> OIDC sub, for people who have not logged in to QUEST yet but whose sub is known. */
   subs: Map<string, string>
   /** Import next to existing projects (keys must still be free). Default: refuse any existing project. */
   allowExisting: boolean
@@ -57,7 +57,7 @@ export class CountMismatch extends Error {
 }
 
 export interface ImportResult {
-  users: { planka: string; schnipsel: string; how: 'email' | 'sub' | 'created' }[]
+  users: { planka: string; quest: string; how: 'email' | 'sub' | 'created' }[]
   target: Counts
 }
 
@@ -69,7 +69,7 @@ export async function runImport(plan: Plan, o: ImportOptions): Promise<ImportRes
       await tx.query('lock table projects in exclusive mode')
       const existing = (await tx.query<{ key: string }>('select key from projects order by key')).rows.map((r) => r.key)
       if (existing.length && !o.allowExisting) {
-        throw new Error(`The target already has projects (${existing.join(', ')}). Import into an empty schnipsel, or pass --allow-existing.`)
+        throw new Error(`The target already has projects (${existing.join(', ')}). Import into an empty QUEST instance, or pass --allow-existing.`)
       }
       for (const p of plan.projects) if (existing.includes(p.key)) throw new Error(`Project key ${p.key} is taken`)
       const notesBefore = (await tx.query<{ n: number }>('select count(*) as n from notifications')).rows[0].n
@@ -279,7 +279,7 @@ async function readAttachment(dir: string, rel: string): Promise<Buffer> {
 }
 
 /**
- * Finds each Planka user in schnipsel: by OIDC sub when one was given, else by email among people
+ * Finds each Planka user in QUEST: by OIDC sub when one was given, else by email among people
  * who have logged in; anyone else becomes a placeholder that `bind` later ties to their login.
  */
 async function resolveUsers(tx: pg.PoolClient, planUsers: PlanUser[], subs: Map<string, string>) {
@@ -295,15 +295,15 @@ async function resolveUsers(tx: pg.PoolClient, planUsers: PlanUser[], subs: Map<
         [sub, u.username, u.name, u.email],
       )).rows[0]
       users.set(u.plankaId, row)
-      report.push({ planka: label, schnipsel: row.username, how: 'sub' })
+      report.push({ planka: label, quest: row.username, how: 'sub' })
       continue
     }
     if (u.email) {
       const { rows } = await tx.query<UserRow>(`select * from users where lower(email) = $1 and sub not like '${PLACEHOLDER}%' order by id`, [u.email])
-      if (rows.length > 1) throw new Error(`${rows.length} schnipsel users have the email ${u.email}; pass --sub ${u.email}=<sub> to pick one`)
+      if (rows.length > 1) throw new Error(`${rows.length} QUEST users have the email ${u.email}; pass --sub ${u.email}=<sub> to pick one`)
       if (rows[0]) {
         users.set(u.plankaId, rows[0])
-        report.push({ planka: label, schnipsel: rows[0].username, how: 'email' })
+        report.push({ planka: label, quest: rows[0].username, how: 'email' })
         continue
       }
     }
@@ -313,7 +313,7 @@ async function resolveUsers(tx: pg.PoolClient, planUsers: PlanUser[], subs: Map<
       [`${PLACEHOLDER}${u.plankaId}`, u.username, u.name, u.email],
     )).rows[0]
     users.set(u.plankaId, row)
-    report.push({ planka: label, schnipsel: row.username, how: 'created' })
+    report.push({ planka: label, quest: row.username, how: 'created' })
   }
   return { users, report }
 }
@@ -343,5 +343,5 @@ export async function countTarget(db: Db | pg.PoolClient, projectIds: number[]):
 
 /** The rows where source and target disagree. */
 export function mismatches(source: Counts, target: Counts): string[] {
-  return (Object.keys(source) as (keyof Counts)[]).filter((k) => source[k] !== target[k]).map((k) => `${k}: Planka ${source[k]}, schnipsel ${target[k]}`)
+  return (Object.keys(source) as (keyof Counts)[]).filter((k) => source[k] !== target[k]).map((k) => `${k}: Planka ${source[k]}, QUEST ${target[k]}`)
 }

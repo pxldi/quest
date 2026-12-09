@@ -1,9 +1,9 @@
 // One WebSocket to /api/v1/live for the whole app. Views subscribe to events; after a reconnect
 // they get `resync`, because the server replays events but not what a view derived from them.
-import type { CursorMessage, LiveClientMessage, LiveMessage, Notification, SchnipselEvent } from '../../../shared/api.ts'
+import type { CursorMessage, LiveClientMessage, LiveMessage, Notification, QuestEvent } from '../../../shared/api.ts'
 
 type Listener = {
-  event?: (e: SchnipselEvent) => void
+  event?: (e: QuestEvent) => void
   notification?: (n: Notification) => void
   cursor?: (m: CursorMessage) => void
   resync?: () => void

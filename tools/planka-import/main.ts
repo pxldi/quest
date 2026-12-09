@@ -1,4 +1,4 @@
-// planka-import: moves a Planka 2.x board into schnipsel. See README.md in this folder.
+// planka-import: moves a Planka 2.x board into QUEST. See README.md in this folder.
 import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { createPool, migrate } from '../../server/db.ts'
@@ -12,12 +12,12 @@ const USAGE = `Usage:
   node tools/planka-import/main.ts bind --placeholder <email|username> --user <email|username>
 
 import options:
-  --key KEY               schnipsel key for the only Planka project, or "Project name=KEY" per project
+  --key KEY               QUEST key for the only Planka project, or "Project name=KEY" per project
   --sub <email>=<sub>     use this OIDC sub for the Planka user with that email (repeatable)
   --dry-run               read and check everything, print the plan's counts, write nothing
-  --allow-existing        import even though schnipsel already has projects (keys must be free)
+  --allow-existing        import even though QUEST already has projects (keys must be free)
 
-Environment: DATABASE_URL and DATA_DIR of the schnipsel instance.`
+Environment: DATABASE_URL and DATA_DIR of the QUEST instance.`
 
 function env(name: string): string {
   const v = process.env[name]
@@ -27,7 +27,7 @@ function env(name: string): string {
 
 function printCounts(source: Counts, target?: Counts) {
   const rows = (Object.keys(source) as (keyof Counts)[]).map((k) => [k, String(source[k]), target ? String(target[k]) : '', target && source[k] !== target[k] ? '  <-- differs' : ''])
-  console.log(`${'what'.padEnd(20)}${'planka'.padStart(8)}${target ? 'schnipsel'.padStart(11) : ''}`)
+  console.log(`${'what'.padEnd(20)}${'planka'.padStart(8)}${target ? 'QUEST'.padStart(11) : ''}`)
   for (const [k, s, t, flag] of rows) console.log(`${k.padEnd(20)}${s.padStart(8)}${target ? t.padStart(11) : ''}${flag}`)
 }
 
@@ -122,7 +122,7 @@ async function main(argv: string[]) {
       return null
     })
     if (!result) return 2
-    for (const u of result.users) console.log(`user ${u.planka} -> ${u.schnipsel} (${u.how === 'created' ? 'placeholder, run bind after their first login' : `matched by ${u.how}`})`)
+    for (const u of result.users) console.log(`user ${u.planka} -> ${u.quest} (${u.how === 'created' ? 'placeholder, run bind after their first login' : `matched by ${u.how}`})`)
     printCounts(plan.source, result.target)
     console.log('Import committed; all counts match.')
     return 0

@@ -136,12 +136,12 @@ describe('planka import', () => {
   let ben: Client
 
   before(async () => {
-    dataDir = await mkdtemp(join(tmpdir(), 'schnipsel-import-'))
+    dataDir = await mkdtemp(join(tmpdir(), 'quest-import-'))
     files = join(dataDir, 'planka')
     await mkdir(join(files, '600'), { recursive: true })
     await writeFile(join(files, '600', 'shot.png'), PNG)
     srv = await startServer({ dataDir })
-    // Ann has logged in to schnipsel already; Ben has not.
+    // Ann has logged in to QUEST already; Ben has not.
     await srv.app.db.query(`insert into users (sub, username, name, email) values ('oidc-ann', 'ann', 'Ann', 'ann@example.com')`)
     plan = buildPlan(parseDump(DUMP), { keys: new Map([['', 'DM']]) })
   })

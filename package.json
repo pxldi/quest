@@ -1,8 +1,8 @@
 {
-  "name": "schnipsel",
+  "name": "quest",
   "version": "0.3.2",
   "private": true,
-  "description": "Minimal kanban for people and agents",
+  "description": "QUEST, the Quick Unified Everyday Story Tracker: a small kanban board for people and agents",
   "type": "module",
   "engines": {
     "node": ">=22.18"

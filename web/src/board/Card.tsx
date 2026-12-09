@@ -1,4 +1,4 @@
-// A card on the board: wusel's card face plus schnipsel's cover, checklist count and assignee.
+// A card on the board: wusel's card face plus QUEST's cover, checklist count and assignee.
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Archive, CalendarDays, Copy, MessageSquare, PanelRight, Paperclip, Trash2 } from 'lucide-react'

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
-  title: schnipsel API
+  title: QUEST API
   version: 1.0.0
   description: |
     A small kanban for people and agents. `shared/api.ts` holds the same types for TypeScript
     clients; a test fails when the server's routes and this file disagree.
 
-    **Auth.** Every endpoint needs either the browser session cookie (`__Host-schnipsel_session` over https, `schnipsel_session` over http) or
+    **Auth.** Every endpoint needs either the browser session cookie (`__Host-quest_session` over https, `quest_session` over http) or
     `Authorization: Bearer <token>` with a personal token from `POST /tokens`. Everything done with
     a token is recorded with `via` set to the token's name.
 
@@ -689,8 +689,8 @@ components:
     session:
       type: apiKey
       in: cookie
-      name: __Host-schnipsel_session
-      description: Named `schnipsel_session` when `PUBLIC_URL` is http (development).
+      name: __Host-quest_session
+      description: Named `quest_session` when `PUBLIC_URL` is http (development).
     bearer:
       type: http
       scheme: bearer

@@ -3,7 +3,7 @@ import { createApp, type App } from '../server/app.ts'
 import { loadConfig, type Config } from '../server/config.ts'
 import { migrate } from '../server/db.ts'
 
-export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://schnipsel:schnipsel@127.0.0.1:5439/schnipsel_test'
+export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://quest:quest@127.0.0.1:5439/quest_test'
 
 export interface TestServer {
   app: App
@@ -83,7 +83,7 @@ export async function devLogin(base: string, username: string): Promise<string> 
 }
 
 export function sessionCookie(headers: Headers): string {
-  const c = headers.getSetCookie().find((x) => x.startsWith('schnipsel_session='))
+  const c = headers.getSetCookie().find((x) => x.startsWith('quest_session='))
   if (!c) throw new Error('no session cookie')
   return c.split(';')[0]
 }

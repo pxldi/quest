@@ -42,7 +42,7 @@ class OAuthError extends Error {
 
 function oauthReply(err: OAuthError): Reply {
   const headers: Record<string, string> = { 'cache-control': 'no-store', ...CORS }
-  if (err.status === 401) headers['www-authenticate'] = 'Basic realm="schnipsel"'
+  if (err.status === 401) headers['www-authenticate'] = 'Basic realm="QUEST"'
   return { status: err.status, body: { error: err.error, error_description: err.message }, headers }
 }
 
@@ -82,7 +82,7 @@ export function protectedResourceMetadata(base: string) {
     resource: `${base}/mcp`,
     authorization_servers: [base],
     bearer_methods_supported: ['header'],
-    resource_name: 'schnipsel',
+    resource_name: 'QUEST',
   }
 }
 
@@ -222,7 +222,7 @@ function withParams(uri: string, params: Record<string, string | null | undefine
 }
 
 /**
- * GET /oauth/authorize. A bad client or redirect URI stops here, on schnipsel's own page; every
+ * GET /oauth/authorize. A bad client or redirect URI stops here, on QUEST's own page; every
  * other problem goes back to the app as an OAuth error. A person without a session logs in first
  * and comes back here.
  */

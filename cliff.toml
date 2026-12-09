@@ -1,6 +1,6 @@
 # Release notes for each GitHub Release, written by git-cliff from Conventional Commits.
 # release.yml runs `git cliff --current`: the commits between the previous tag and the one being
-# released. Only what a user of schnipsel or its API would notice is listed.
+# released. Only what a user of QUEST or its API would notice is listed.
 
 [changelog]
 header = ""

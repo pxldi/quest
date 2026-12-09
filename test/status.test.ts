@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { after, before, describe, test } from 'node:test'
 import pg from 'pg'
-import type { BoardSnapshot, CardDetail, Column, EventsPage, SchnipselEvent } from '../shared/api.ts'
+import type { BoardSnapshot, CardDetail, Column, EventsPage, QuestEvent } from '../shared/api.ts'
 import { createPool, migrate } from '../server/db.ts'
 import { client, devLogin, startServer, TEST_DB, type Client, type TestServer } from './helpers.ts'
 import { connect, tool } from './oauth-helpers.ts'
@@ -89,9 +89,9 @@ describe('column status in the API', () => {
 
   const snap = (): Promise<BoardSnapshot> => me.get(`/boards/${board.board.id}`)
   /** The newest event of a type in the project, paging through all of them. */
-  const latest = async (type: SchnipselEvent['type']): Promise<any> => {
+  const latest = async (type: QuestEvent['type']): Promise<any> => {
     let since = 0
-    let found: SchnipselEvent | undefined
+    let found: QuestEvent | undefined
     for (;;) {
       const page: EventsPage = await me.get(`/events?project=ST&since=${since}`)
       found = page.events.filter((e) => e.type === type).at(-1) ?? found

@@ -200,8 +200,8 @@ function Shell({ me }: { me: Me }) {
 export function Wordmark({ className = '' }: { className?: string }) {
   return (
     <>
-      <img src="/wordmark-light.svg" alt="schnipsel" className={`${className} dark:hidden`} draggable={false} />
-      <img src="/wordmark-dark.svg" alt="schnipsel" className={`${className} hidden dark:block`} draggable={false} />
+      <img src="/wordmark-light.svg" alt="QUEST" className={`${className} dark:hidden`} draggable={false} />
+      <img src="/wordmark-dark.svg" alt="QUEST" className={`${className} hidden dark:block`} draggable={false} />
     </>
   )
 }

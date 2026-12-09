@@ -1,4 +1,4 @@
-// Turns the tables of a Planka 2.x dump into an import plan: what schnipsel gets, in which order,
+// Turns the tables of a Planka 2.x dump into an import plan: what QUEST gets, in which order,
 // with Planka ids kept as strings (they are 64-bit and do not fit a JS number).
 import type { Category } from '../../shared/api.ts'
 import { sniffImage } from '../../server/files.ts'
@@ -181,7 +181,7 @@ function groupBy(rows: Row[], key: string): Map<string, Row[]> {
 }
 
 export interface PlanOptions {
-  /** Planka project name -> schnipsel key. With one project, the key under '' applies to it. */
+  /** Planka project name -> QUEST key. With one project, the key under '' applies to it. */
   keys: Map<string, string>
 }
 
@@ -393,7 +393,7 @@ export function buildPlan(t: Tables, opts: PlanOptions): Plan {
   const notes = inlineCount ? [`${inlineCount} images pasted into descriptions or comments become attachments`] : []
   const skipped: Record<string, number> = {}
   const skip = (what: string, n: number) => n && (skipped[what] = n)
-  skip('label colours (schnipsel labels are names only)', table('label').length)
+  skip('label colours (QUEST labels are names only)', table('label').length)
   skip('custom fields', table('custom_field').length + table('custom_field_value').length)
   skip('task assignees', table('task').filter((x) => x.assignee_user_id !== null).length)
   skip('stopwatches', table('card').filter((c) => c.stopwatch !== null).length)

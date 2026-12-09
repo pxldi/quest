@@ -1,15 +1,15 @@
 <p align="center"><img src="brand/icon-256.png" width="96" alt=""></p>
 
-<h1 align="center">schnipsel</h1>
+<h1 align="center">QUEST</h1>
 
 <p align="center">A small kanban board that you and your coding agents work on together.</p>
 
-![A schnipsel board with five lists, cards with covers and keys like HB-7](docs/screenshots/overview.png)
+![A QUEST board with five lists, cards with covers and keys like HB-7](docs/screenshots/overview.png)
 
-schnipsel is a small kanban board for a team that works with coding agents. People log in
-through your OpenID Connect provider. Agents connect over MCP or the REST API and act on behalf
-of a person, and every change they make shows who it was for and which agent did it. It runs
-as one container next to Postgres.
+QUEST, the Quick Unified Everyday Story Tracker, is a small kanban board for a team that works
+with coding agents. People log in through your OpenID Connect provider. Agents connect over MCP
+or the REST API and act on behalf of a person, and every change they make shows who it was for
+and which agent did it. It runs as one container next to Postgres.
 
 ## Board and cards
 
@@ -35,7 +35,7 @@ as one container next to Postgres.
 - **An MCP server is built in.** `POST /mcp` gives an agent nine tools to find, read, create,
   move, comment on and link cards. Claude Code connects with a personal token, claude.ai and
   other MCP clients through OAuth.
-- **schnipsel is its own OAuth 2.1 server.** Apps register themselves, the person approves
+- **QUEST is its own OAuth 2.1 server.** Apps register themselves, the person approves
   them on a consent page, and Settings → Connected apps lists and disconnects them.
 - **Personal tokens work for scripts.** Create one under Settings → Tokens and send it as a
   Bearer token to the REST API or the MCP server.
@@ -67,7 +67,7 @@ one in the settings. Light and dark themes follow the system the same way.
 ## wusel
 
 [wusel](https://github.com/pxldi/wusel) is a desktop app that runs Claude Code sessions next to
-a board. It reads schnipsel boards over the API and stays current over the WebSocket. Starting
+a board. It reads QUEST boards over the API and stays current over the WebSocket. Starting
 a session from a card links the session and its branch to that card, so the board shows where
 an agent is working.
 
@@ -80,15 +80,15 @@ nothing if one differs. See `tools/planka-import/README.md`.
 
 ## Running it
 
-The image is `ghcr.io/pxldi/schnipsel`. It listens on port 8080 and needs Postgres 15 or newer.
+The image is `ghcr.io/pxldi/quest`. It listens on port 8080 and needs Postgres 15 or newer.
 It applies its own migrations on start.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `DATABASE_URL` | yes | `postgres://user:password@host:5432/schnipsel` |
+| `DATABASE_URL` | yes | `postgres://user:password@host:5432/quest` |
 | `PUBLIC_URL` | yes | The URL people open, e.g. `https://kanban.example.com`. The OIDC redirect URI and the cookie's `Secure` flag come from it. |
 | `MCP_PUBLIC_URL` | no | A second host name for the MCP endpoint and the OAuth endpoints apps call, e.g. `https://kanban-mcp.example.com`. Defaults to `PUBLIC_URL`. |
-| `OIDC_ISSUER` | yes | The issuer URL of your OpenID Connect provider, e.g. `https://id.example.com/application/o/schnipsel/` |
+| `OIDC_ISSUER` | yes | The issuer URL of your OpenID Connect provider, e.g. `https://id.example.com/application/o/quest/` |
 | `OIDC_CLIENT_ID` | yes | The client id |
 | `OIDC_CLIENT_SECRET` | yes | The client secret (confidential client, authorization code flow with PKCE) |
 | `OIDC_ALLOWED_GROUP` | no | Only people whose `groups` claim contains this group may log in. Empty lets in everyone the provider lets through; the server warns on start. |
@@ -106,6 +106,38 @@ Run it behind a reverse proxy that terminates TLS. The server sets its own secur
 requests can store, but it does not count requests per client: it cannot see the client's address
 behind a proxy. Put a rate limit on `/auth/`, `/oauth/` and `/mcp` at the proxy.
 `docs/security-review.md` lists what was reviewed and what a deployment has to provide.
+
+## Renamed from schnipsel
+
+QUEST was called schnipsel up to version 0.3.2. Version 0.4.0 renamed it. The database, its
+schema, the card keys and the token prefixes (`sn_`, `sna_`, `snr_`) stay as they were, so an
+upgrade only needs the new image.
+
+No environment variable carried the old name, so all of them keep their names:
+
+| Environment variable before 0.4.0 | From 0.4.0 |
+|---|---|
+| `DATABASE_URL`, `PUBLIC_URL`, `MCP_PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_GROUP`, `DATA_DIR`, `PORT`, `WEB_DIR` | unchanged |
+
+These names changed:
+
+| Before 0.4.0 | From 0.4.0 |
+|---|---|
+| Image `ghcr.io/pxldi/schnipsel` | `ghcr.io/pxldi/quest` |
+| Session cookie `__Host-schnipsel_session` (`schnipsel_session` over http) | `__Host-quest_session` (`quest_session`) |
+| Login cookie `__Host-schnipsel_login` (`schnipsel_login` over http) | `__Host-quest_login` (`quest_login`) |
+| MCP server name `schnipsel` | `quest` (the tool names are unchanged) |
+| Repository `github.com/pxldi/schnipsel` | `github.com/pxldi/quest` |
+
+The server still accepts a session or login cookie under its old name and writes only the new
+one. A browser that logged in before the upgrade stays logged in until its cookie expires, 30
+days after that login. The server logs one warning per old cookie name it sees. A `__Host-`
+cookie belongs to one host name, so if the deployment moves to a new host name, everyone logs in
+again there.
+
+For development, the database user and database in `docker-compose.yml` are now `quest` and
+`quest_test`. A volume made before the rename still has the old ones: remove it with
+`docker compose down -v` and run `npm run dev:db` again.
 
 ## API
 
@@ -147,12 +179,12 @@ is how an MCP client such as claude.ai finds the OAuth server and starts the log
 Claude Code with a personal token:
 
 ```bash
-claude mcp add --transport http schnipsel https://kanban.example.com/mcp --header "Authorization: Bearer sn_..."
+claude mcp add --transport http quest https://kanban.example.com/mcp --header "Authorization: Bearer sn_..."
 ```
 
 ### OAuth
 
-schnipsel is its own OAuth 2.1 authorization server. An app registers itself, the person logs in
+QUEST is its own OAuth 2.1 authorization server. An app registers itself, the person logs in
 with the usual OIDC login and approves the app on a consent page, and the app gets tokens that act
 as that person. Everything the app does is recorded with `via` set to the name chosen on the
 consent page: the redirect host for web apps (`claude.ai`), the registered name for desktop apps.
@@ -276,7 +308,7 @@ identity provider; it does not exist in any other mode.
 npm test
 ```
 
-The tests use the `schnipsel_test` database that `npm run dev:db` creates, and a fake OIDC
+The tests use the `quest_test` database that `npm run dev:db` creates, and a fake OIDC
 issuer. `npm run typecheck` checks the types.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/); release notes are

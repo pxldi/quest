@@ -27,7 +27,7 @@ import type { Ctx, Deps } from './routes.ts'
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const VERSION = process.env.npm_package_version ?? '0.1.0'
 
-const INSTRUCTIONS = `schnipsel is a kanban board. Cards have keys like SN-12 (project key, number). Projects hold boards,
+const INSTRUCTIONS = `QUEST is a kanban board. Cards have keys like SN-12 (project key, number). Projects hold boards,
 boards hold columns, each column is in a category: todo, doing or done. A column also has a finer status
 (${STATUS_IDS.join(', ')}) that belongs to one category. Start with \`boards\` to see the
 projects and boards, or \`search\`. Everything you change is recorded under the person who connected
@@ -93,7 +93,7 @@ async function dispatch(ctx: Ctx, api: Router<Ctx>, m: RpcMessage): Promise<obje
       return reply({
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'schnipsel', title: 'schnipsel', version: VERSION },
+        serverInfo: { name: 'quest', title: 'QUEST', version: VERSION },
         instructions: INSTRUCTIONS,
       })
     }
