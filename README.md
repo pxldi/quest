@@ -1,6 +1,11 @@
 <p align="center"><img src="brand/icon-256.png" width="96" alt=""></p>
 
-<h1 align="center">QUEST</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/wordmark-dark.svg">
+    <img src="brand/wordmark-light.svg" height="40" alt="QUEST">
+  </picture>
+</h1>
 
 <p align="center">A small kanban board that you and your agents work on together.</p>
 
