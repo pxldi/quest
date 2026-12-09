@@ -1,12 +1,19 @@
 <p align="center"><img src="brand/icon-256.png" width="96" alt=""></p>
 
-<h1 align="center">QUEST</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/wordmark-dark.svg">
+    <img src="brand/wordmark-light.svg" height="40" alt="QUEST">
+  </picture>
+</p>
+
+<p align="center"><b>Quick Unified Everyday Story Tracker</b></p>
 
 <p align="center">A small kanban board that you and your agents work on together.</p>
 
 ![A QUEST board with five lists, cards with covers and keys like HB-7](docs/screenshots/overview.png)
 
-QUEST, the Quick Unified Everyday Story Tracker, is a small kanban board for a team that works
+QUEST is a small kanban board for a team that works
 with agents. People log in through your OpenID Connect provider. Agents connect over MCP
 or the REST API and act on behalf of a person, and every change they make shows who it was for
 and which agent did it. It runs as one container next to Postgres.
@@ -64,9 +71,9 @@ one in the settings. Light and dark themes follow the system the same way.
 
 ![The board in the light theme](docs/screenshots/light.png)
 
-## wusel
+## LARP
 
-[wusel](https://github.com/pxldi/wusel) is a desktop app that runs Claude Code sessions next to
+[LARP](https://github.com/pxldi/larp) is a desktop app that runs agent sessions next to
 a board. It reads QUEST boards over the API and stays current over the WebSocket. Starting
 a session from a card links the session and its branch to that card, so the board shows where
 an agent is working.

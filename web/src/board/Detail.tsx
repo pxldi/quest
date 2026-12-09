@@ -1,4 +1,4 @@
-// The card detail pane, in the layout of wusel's ticket detail: key and actions on top, a large
+// The card detail pane, in the layout of LARP's ticket detail: key and actions on top, a large
 // title, status pills, a field grid, then description, checklists, sub-tasks, attachments, links,
 // comments and activity.
 import {
