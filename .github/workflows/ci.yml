@@ -22,16 +22,16 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_USER: quest
-          POSTGRES_PASSWORD: quest
-          POSTGRES_DB: quest_test
+          POSTGRES_USER: schnipsel
+          POSTGRES_PASSWORD: schnipsel
+          POSTGRES_DB: schnipsel_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U quest"
+          --health-cmd "pg_isready -U schnipsel"
           --health-interval 2s
           --health-retries 20
     env:
-      TEST_DATABASE_URL: postgres://quest:quest@localhost:5432/quest_test
+      TEST_DATABASE_URL: postgres://schnipsel:schnipsel@localhost:5432/schnipsel_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

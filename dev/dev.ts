@@ -6,7 +6,7 @@ const env = {
   ...process.env,
   NODE_ENV: 'development',
   PORT: process.env.PORT ?? '3000',
-  DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://quest:quest@127.0.0.1:5439/quest',
+  DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://schnipsel:schnipsel@127.0.0.1:5439/schnipsel',
   PUBLIC_URL: process.env.PUBLIC_URL ?? 'http://localhost:5173',
 }
 
