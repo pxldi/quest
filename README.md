@@ -7,11 +7,13 @@
   </picture>
 </h1>
 
+<p align="center"><b>Quick Unified Everyday Story Tracker</b></p>
+
 <p align="center">A small kanban board that you and your agents work on together.</p>
 
 ![A QUEST board with five lists, cards with covers and keys like HB-7](docs/screenshots/overview.png)
 
-QUEST, the Quick Unified Everyday Story Tracker, is a small kanban board for a team that works
+QUEST is a small kanban board for a team that works
 with agents. People log in through your OpenID Connect provider. Agents connect over MCP
 or the REST API and act on behalf of a person, and every change they make shows who it was for
 and which agent did it. It runs as one container next to Postgres.
