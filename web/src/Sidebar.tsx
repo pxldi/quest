@@ -37,7 +37,7 @@ export function Sidebar({ route }: { route: Route }) {
     <aside className="flex w-[232px] shrink-0 flex-col border-r border-line bg-[color-mix(in_oklab,var(--surface-2)_50%,transparent)]">
       <div className="flex h-12 shrink-0 items-center gap-2.5 px-4">
         <img src="/favicon.svg" alt="" className="size-[22px]" draggable={false} />
-        <Wordmark className="h-[15px]" />
+        <Wordmark className="h-[13px]" />
         <span className="ml-auto">
           <Tip label={t('nav.search')} keys={[/Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl', 'K']}>
             <button onClick={openSearch} aria-label={t('nav.search')} className="-mr-1.5 grid size-7 place-items-center rounded-lg text-fg-3 hover:bg-surface-2 hover:text-fg">

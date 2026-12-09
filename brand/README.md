@@ -1,11 +1,15 @@
 # QUEST brand
 
-- `icon.svg`: the app icon (three fanned paper snippets on wusel's tile).
-  PNGs at 16 to 1024 px and `favicon.ico` (16, 32, 48) are rendered from it.
-- `wordmark.svg` uses `currentColor` for the letters; `wordmark-dark.svg` and
-  `wordmark-light.svg` have the text colour baked in. An amber snippet, tilted
-  like a tag, follows the T in all three. Letters are Geist at weight 650,
-  tracking -0.045em, converted to outlines, so no font is needed.
+- `icon.svg`: the app icon, "Waypoint". An amber map pin with wusel's face stands at
+  the end of a dotted clay trail, on wusel's tile. PNGs at 16 to 1024 px and
+  `favicon.ico` (16, 32, 48) are rendered from it with `rsvg-convert`.
+- `wordmark.svg` uses `currentColor` for UEST and `#e9b02c` for the Q;
+  `wordmark-dark.svg` and `wordmark-light.svg` have both colours baked in. The Q is
+  a map pin turned on its side, its point the tail. The pin is `#e9b02c` on dark
+  and `#bb7f0c` on light, where plain amber is too faint for a letter. UEST is
+  Geist at weight 900, tracking -0.012em, converted to outlines, so no font is
+  needed. The letters fill about 90% of the viewBox height, so a CSS height of
+  13 px gives caps of about 12 px.
 
 Colours (neutrals follow wusel, muted raised for AA):
 
@@ -14,6 +18,7 @@ Colours (neutrals follow wusel, muted raised for AA):
 | accent (fills) | `#e9b02c` | `#e9b02c` |
 | text on accent | `#1b1c20` | `#1b1c20` |
 | accent as text | `#e9b02c` | `#8f6209` |
+| pin Q in the wordmark | `#e9b02c` | `#bb7f0c` |
 | accent soft | `rgb(233 176 44 / 0.13)` | `rgb(233 176 44 / 0.16)` |
 | bg | `#0c0d0f` | `#f6f6f7` |
 | surface | `#17181b` | `#ffffff` |

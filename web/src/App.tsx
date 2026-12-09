@@ -211,7 +211,7 @@ function Empty({ text }: { text?: string }) {
   return (
     <div className="grid flex-1 place-items-center">
       <div className="flex max-w-[320px] flex-col items-center gap-4 text-center">
-        <Wordmark className="h-7" />
+        <Wordmark className="h-[18px]" />
         <p className="text-[13px] text-fg-3">{text ?? t('board.pick')}</p>
       </div>
     </div>

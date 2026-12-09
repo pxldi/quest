@@ -42,7 +42,7 @@ export function Login() {
       <div className="w-full max-w-[340px]">
         <div className="mb-8 flex flex-col items-center gap-5 text-center">
           <img src="/favicon.svg" alt="" className="size-14 drop-shadow-[0_10px_24px_rgb(233_176_44/0.18)]" draggable={false} />
-          <Wordmark className="h-6" />
+          <Wordmark className="h-5" />
           <p className="text-[13px] text-fg-3">{t('login.subtitle')}</p>
         </div>
         {error && (
