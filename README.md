@@ -1,11 +1,11 @@
 <p align="center"><img src="brand/icon-256.png" width="96" alt=""></p>
 
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/wordmark-dark.svg">
     <img src="brand/wordmark-light.svg" height="40" alt="QUEST">
   </picture>
-</h1>
+</p>
 
 <p align="center"><b>Quick Unified Everyday Story Tracker</b></p>
 
