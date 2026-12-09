@@ -1,9 +1,9 @@
 # planka-import
 
-Moves the data of a Planka 2.x instance into schnipsel: projects, boards, lists, cards, labels,
+Moves the data of a Planka 2.x instance into QUEST: projects, boards, lists, cards, labels,
 members, attachments, covers, checklists, comments, and the archive and trash. It reads a
 plain-format `pg_dump` of Planka's database and Planka's attachment directory, and writes into
-schnipsel's database and `DATA_DIR` with the server's own code (`server/`), so card numbers,
+QUEST's database and `DATA_DIR` with the server's own code (`server/`), so card numbers,
 attachments and the event log come out as they do for cards made in the app.
 
 It writes directly instead of calling the API because the API records every write as done by the
@@ -14,9 +14,9 @@ caller, now. The import keeps who created each card, comment and attachment, and
 - `planka.sql`: `pg_dump --no-owner --no-privileges <planka database>` (the default, plain format).
 - The attachment directory: Planka's `/app/data/private/attachments`, which holds
   `<uploadedFileId>/<filename>`. Thumbnails are not needed.
-- `DATABASE_URL` and `DATA_DIR` of the schnipsel instance. The tool applies schnipsel's migrations
+- `DATABASE_URL` and `DATA_DIR` of the QUEST instance. The tool applies QUEST's migrations
   first, so the database may be empty.
-- A schnipsel project key for each Planka project (`--key DD`, or `--key "Project name=DD"` when
+- A QUEST project key for each Planka project (`--key DD`, or `--key "Project name=DD"` when
   there are several).
 
 ## Running it
@@ -34,21 +34,21 @@ holds. The real run writes everything in one transaction and then counts what it
 count differs from Planka's, it rolls the whole import back and exits with code 2. It exits with
 code 1 on any other error, and writes nothing then either.
 
-The tool refuses a schnipsel that already has a project. `--allow-existing` imports next to
+The tool refuses a QUEST instance that already has a project. `--allow-existing` imports next to
 existing projects; the keys must still be free. A second run against the same database therefore
 stops before it writes anything.
 
-The image contains the tool, so it can run inside the schnipsel container, where `DATABASE_URL`
+The image contains the tool, so it can run inside the QUEST container, where `DATABASE_URL`
 and `DATA_DIR` are already set:
 
 ```bash
-kubectl exec -it deploy/schnipsel -- node tools/planka-import/main.ts import --dump /data/import/planka.sql --files /data/import/attachments --key DD
+kubectl exec -it deploy/quest -- node tools/planka-import/main.ts import --dump /data/import/planka.sql --files /data/import/attachments --key DD
 ```
 
 ## People
 
-Planka users are matched to schnipsel users by email, among people who have logged in to
-schnipsel. A Planka user nobody matches becomes a placeholder user (`sub` = `planka:<id>`) that
+Planka users are matched to QUEST users by email, among people who have logged in to
+QUEST. A Planka user nobody matches becomes a placeholder user (`sub` = `planka:<id>`) that
 holds their cards, comments and memberships. `--sub <email>=<sub>` names the OIDC subject for a
 Planka user whose subject you know.
 
@@ -65,7 +65,7 @@ that the identity provider may not have verified.
 
 ## Mapping
 
-| Planka | schnipsel |
+| Planka | QUEST |
 |---|---|
 | project | project with the key from `--key`; every board member and project manager becomes a member |
 | board | board |

@@ -47,6 +47,6 @@ jobs:
           fi
           {
             echo
-            echo "Image: \`ghcr.io/${{ github.repository }}:${TAG#v}\`"
+            echo "Image: \`ghcr.io/${{ github.repository_owner }}/quest:${TAG#v}\`"
           } >> git-cliff/NOTES.md
           gh release create "$TAG" --notes-file git-cliff/NOTES.md --title "$TAG"

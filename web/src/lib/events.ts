@@ -1,13 +1,13 @@
 // One line of text for an event, in the UI's language: "moved SN-4 from To do to Done".
-import type { SchnipselEvent } from '../../../shared/api.ts'
+import type { QuestEvent } from '../../../shared/api.ts'
 import { t, type MessageKey } from './i18n'
 
-export function describe(e: SchnipselEvent): string {
+export function describe(e: QuestEvent): string {
   return describeWith(e, e.cardKey ?? '')
 }
 
 /** The same line cut around the card key, so a view can show the key as a chip. */
-export function describeParts(e: SchnipselEvent): { before: string; key: string | null; after: string } {
+export function describeParts(e: QuestEvent): { before: string; key: string | null; after: string } {
   const mark = '\u0000'
   const text = describeWith(e, mark)
   const at = text.indexOf(mark)
@@ -15,7 +15,7 @@ export function describeParts(e: SchnipselEvent): { before: string; key: string 
   return { before: text.slice(0, at), key: e.cardKey, after: text.slice(at + 1) }
 }
 
-function describeWith(e: SchnipselEvent, card: string): string {
+function describeWith(e: QuestEvent, card: string): string {
   const vars: Record<string, string> = { card }
   switch (e.type) {
     case 'card.updated':
@@ -61,7 +61,7 @@ function describeWith(e: SchnipselEvent, card: string): string {
 }
 
 /** The card title an event carries, when it carries one. */
-export function cardTitle(e: SchnipselEvent): string | null {
+export function cardTitle(e: QuestEvent): string | null {
   if (e.type.startsWith('card.') && 'card' in e) return e.card.title
   return null
 }

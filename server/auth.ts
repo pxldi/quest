@@ -18,8 +18,33 @@ const MAX_LOGIN_STATES = 2000
  * state of its own choosing here.
  */
 const cookieName = (config: Config, name: string) => (secure(config) ? `__Host-${name}` : name)
-export const sessionCookieName = (config: Config) => cookieName(config, 'schnipsel_session')
-const loginCookieName = (config: Config) => cookieName(config, 'schnipsel_login')
+export const sessionCookieName = (config: Config) => cookieName(config, 'quest_session')
+const loginCookieName = (config: Config) => cookieName(config, 'quest_login')
+
+/**
+ * The cookie names from before the rename to QUEST. A browser that logged in under them keeps its
+ * session until the cookie runs out (30 days after that login); only the new names are written.
+ * Drop these once every old cookie has expired.
+ */
+const OLD_COOKIES = { quest_session: 'schnipsel_session', quest_login: 'schnipsel_login' } as const
+const warnedOld = new Set<string>()
+
+/** A cookie of ours by its current name, or by its name before the rename when only that one came. */
+function readCookie(config: Config, req: IncomingMessage, name: keyof typeof OLD_COOKIES): string | undefined {
+  const jar = parseCookies(req.headers.cookie)
+  const current = jar[cookieName(config, name)]
+  if (current) return current
+  const old = jar[cookieName(config, OLD_COOKIES[name])]
+  if (old && !warnedOld.has(name)) {
+    warnedOld.add(name)
+    console.warn(`A browser sent the cookie ${OLD_COOKIES[name]}, the name before the rename to QUEST. It still works; new logins write ${name}.`)
+  }
+  return old
+}
+
+/** Set-Cookie values that delete the cookies with the names from before the rename. */
+const clearOldCookies = (config: Config, ...names: (keyof typeof OLD_COOKIES)[]) =>
+  names.map((n) => cookie(cookieName(config, OLD_COOKIES[n]), '', { maxAge: 0, secure: secure(config) }))
 
 export interface UserRow {
   id: number
@@ -157,7 +182,7 @@ export async function authenticate(db: Db, config: Config, req: IncomingMessage,
     return { user: row, via: row.token_name, kind: 'token', credential: { type: 'token', id: row.token_id } }
   }
   if (opts.bearerOnly) return null
-  const sid = parseCookies(req.headers.cookie)[sessionCookieName(config)]
+  const sid = readCookie(config, req, 'quest_session')
   if (!sid) return null
   const hash = sha256(sid)
   const { rows } = await db.query<UserRow & { renew: boolean }>(
@@ -259,7 +284,7 @@ export class Oidc {
       throw forbidden(`Login failed: ${url.searchParams.get('error_description') ?? url.searchParams.get('error')}`)
     }
     const state = url.searchParams.get('state') ?? ''
-    if (!state || parseCookies(req.headers.cookie)[loginCookieName(this.config)] !== state) throw badRequest('Login expired or started in another browser. Try again.')
+    if (!state || readCookie(this.config, req, 'quest_login') !== state) throw badRequest('Login expired or started in another browser. Try again.')
     const { rows } = await this.db.query<{ code_verifier: string; nonce: string; return_to: string }>(
       `delete from login_states where state = $1 and created_at > now() - interval '${LOGIN_STATE_MINUTES} minutes' returning *`,
       [state],
@@ -300,7 +325,11 @@ export class Oidc {
       status: 302,
       headers: {
         location: pending.return_to,
-        'set-cookie': [session, cookie(loginCookieName(this.config), '', { maxAge: 0, secure: secure(this.config) })],
+        'set-cookie': [
+          session,
+          cookie(loginCookieName(this.config), '', { maxAge: 0, secure: secure(this.config) }),
+          ...clearOldCookies(this.config, 'quest_session', 'quest_login'),
+        ],
       },
     }
   }
@@ -310,9 +339,16 @@ export class Oidc {
 export const safeReturn = safeLocalPath
 
 export async function logout(db: Db, config: Config, req: IncomingMessage): Promise<Reply> {
-  const sid = parseCookies(req.headers.cookie)[sessionCookieName(config)]
-  if (sid) await db.query('delete from sessions where id_hash = $1', [sha256(sid)])
-  return { status: 204, headers: { 'set-cookie': cookie(sessionCookieName(config), '', { maxAge: 0, secure: secure(config) }) } }
+  // A browser can hold a session under the old cookie name too; both end here.
+  const jar = parseCookies(req.headers.cookie)
+  const sids = [jar[sessionCookieName(config)], jar[cookieName(config, OLD_COOKIES.quest_session)]].filter((s): s is string => !!s)
+  if (sids.length) await db.query('delete from sessions where id_hash = any($1)', [sids.map(sha256)])
+  return {
+    status: 204,
+    headers: {
+      'set-cookie': [cookie(sessionCookieName(config), '', { maxAge: 0, secure: secure(config) }), ...clearOldCookies(config, 'quest_session')],
+    },
+  }
 }
 
 /** Local development only: log in as anyone, no identity provider. */

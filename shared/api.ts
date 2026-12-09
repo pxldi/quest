@@ -1,4 +1,4 @@
-// schnipsel API v1: the types every client builds against (web UI, desktop clients, scripts, MCP).
+// QUEST API v1: the types every client builds against (web UI, desktop clients, scripts, MCP).
 // openapi.yaml describes the same API for tools that do not read TypeScript. A test keeps the
 // server's routes and openapi.yaml in step; changes here are additive, breaking ones mean /api/v2.
 //
@@ -545,14 +545,14 @@ export interface EventMeta {
   cardKey: string | null
 }
 
-export type SchnipselEvent = EventMeta & EventPayload
+export type QuestEvent = EventMeta & EventPayload
 
 /**
  * GET /events?since=<id>&project=<key>&card=<key>&limit=<n>. Oldest first, only the caller's
  * projects. `more` is true when the limit cut the list; ask again with since=lastEventId.
  */
 export interface EventsPage {
-  events: SchnipselEvent[]
+  events: QuestEvent[]
   /** The id of the last event in `events`, or the `since` given when there were none. */
   lastEventId: number
   more: boolean
@@ -568,7 +568,7 @@ export interface EventsPage {
 
 export type LiveMessage =
   | { t: 'hello'; me: Me; lastEventId: number }
-  | { t: 'event'; event: SchnipselEvent }
+  | { t: 'event'; event: QuestEvent }
   | { t: 'notification'; notification: Notification }
   | CursorMessage
 
@@ -627,7 +627,7 @@ export interface SearchResult {
 
 export interface Notification {
   id: number
-  event: SchnipselEvent
+  event: QuestEvent
   read: boolean
   createdAt: string
 }

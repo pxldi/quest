@@ -30,7 +30,8 @@ describe('MCP', () => {
 
   test('initialize, ping and tools/list', async () => {
     const init = await mcp(srv.base, agent, 'initialize', { protocolVersion: '2099-01-01', capabilities: {}, clientInfo: { name: 't', version: '1' } })
-    assert.equal(init.body.result.serverInfo.name, 'schnipsel')
+    assert.equal(init.body.result.serverInfo.name, 'quest')
+    assert.equal(init.body.result.serverInfo.title, 'QUEST')
     assert.equal(init.body.result.protocolVersion, '2025-11-25', 'an unknown version gets the newest')
     assert.ok(init.body.result.capabilities.tools)
     assert.equal((await mcp(srv.base, agent, 'notifications/initialized', undefined, null)).status, 202)

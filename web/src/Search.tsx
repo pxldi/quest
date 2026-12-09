@@ -10,7 +10,7 @@ import { useT } from './lib/i18n'
 import { navigate } from './lib/router'
 import { cn } from './lib/utils'
 
-const OPEN = 'schnipsel:search'
+const OPEN = 'quest:search'
 export const openSearch = () => window.dispatchEvent(new Event(OPEN))
 
 export function SearchDialog({ projectKey }: { projectKey?: string }) {

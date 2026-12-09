@@ -11,7 +11,7 @@ describe('OIDC login', () => {
     idp = await startFakeOidc()
     srv = await startServer({
       dev: false,
-      oidc: { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, allowedGroup: 'schnipsel' },
+      oidc: { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, allowedGroup: 'quest' },
     })
   })
   after(async () => {
@@ -23,7 +23,7 @@ describe('OIDC login', () => {
   async function login(returnTo = '/'): Promise<Response> {
     const start = await fetch(`${srv.base}/auth/login?return=${encodeURIComponent(returnTo)}`, { redirect: 'manual' })
     assert.equal(start.status, 302)
-    const loginCookie = start.headers.getSetCookie().find((c) => c.startsWith('schnipsel_login='))!.split(';')[0]
+    const loginCookie = start.headers.getSetCookie().find((c) => c.startsWith('quest_login='))!.split(';')[0]
     const atIdp = await fetch(start.headers.get('location')!, { redirect: 'manual' })
     assert.equal(atIdp.status, 302)
     const callback = new URL(atIdp.headers.get('location')!)
@@ -62,7 +62,7 @@ describe('OIDC login', () => {
     const res = await login()
     assert.equal(res.status, 302)
     assert.equal(res.headers.get('location'), '/login?error=denied')
-    assert.equal(res.headers.getSetCookie().some((c) => c.startsWith('schnipsel_session=')), false)
+    assert.equal(res.headers.getSetCookie().some((c) => c.startsWith('quest_session=')), false)
   })
 
   test('a callback without the login cookie is refused', async () => {
@@ -74,7 +74,7 @@ describe('OIDC login', () => {
   })
 
   test('return paths to other hosts fall back to /', async () => {
-    idp.user = { ...idp.user, groups: ['schnipsel'] }
+    idp.user = { ...idp.user, groups: ['quest'] }
     const res = await login('//evil.example/x')
     assert.equal(res.headers.get('location'), '/')
   })
@@ -85,11 +85,39 @@ describe('OIDC login', () => {
   })
 
   test('logout ends the session', async () => {
-    idp.user = { ...idp.user, groups: ['schnipsel'] }
+    idp.user = { ...idp.user, groups: ['quest'] }
     const cookie = sessionCookie((await login()).headers)
     const c = client(srv.base, { cookie })
     assert.equal((await c.call('POST', '/auth/logout')).status, 204)
     assert.equal((await c.call('GET', '/me')).status, 401)
+  })
+
+  test('cookies under the names from before the rename still work', async () => {
+    idp.user = { ...idp.user, groups: ['quest'] }
+    // A login started before the upgrade sends its state back under the old name.
+    const start = await fetch(`${srv.base}/auth/login`, { redirect: 'manual' })
+    const state = start.headers.getSetCookie().find((c) => c.startsWith('quest_login='))!.split(';')[0].split('=')[1]
+    const atIdp = await fetch(start.headers.get('location')!, { redirect: 'manual' })
+    const callback = new URL(atIdp.headers.get('location')!)
+    const res = await fetch(`${srv.base}${callback.pathname}${callback.search}`, {
+      redirect: 'manual',
+      headers: { cookie: `schnipsel_login=${state}` },
+    })
+    assert.equal(res.headers.get('location'), '/')
+    const set = res.headers.getSetCookie()
+    assert.ok(set.some((c) => c.startsWith('schnipsel_session=;')), 'the old session cookie is cleared')
+    assert.ok(set.some((c) => c.startsWith('schnipsel_login=;')), 'the old login cookie is cleared')
+
+    // A browser that still holds its session under the old name.
+    const sid = sessionCookie(res.headers).split('=')[1]
+    const old = client(srv.base, { cookie: `schnipsel_session=${sid}` })
+    assert.equal((await old.call('GET', '/me')).status, 200)
+
+    const out = await old.call('POST', '/auth/logout')
+    assert.equal(out.status, 204)
+    assert.ok(out.headers.getSetCookie().some((c) => c.startsWith('quest_session=;')))
+    assert.ok(out.headers.getSetCookie().some((c) => c.startsWith('schnipsel_session=;')))
+    assert.equal((await old.call('GET', '/me')).status, 401)
   })
 })
 

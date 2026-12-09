@@ -32,7 +32,7 @@ import type {
   Comment,
   EventsPage,
   LinkKind,
-  SchnipselEvent,
+  QuestEvent,
 } from '../../../shared/api.ts'
 import { Avatar, ChecklistIcon, GhostButton, PrimaryButton, ProgressPie, StatusIcon, statusLook, Tip, ViaTag, Who } from '@/components/bits'
 import { KeyChip } from '@/components/CardKey'
@@ -646,7 +646,7 @@ export function Comments({ cardKey, tick }: { cardKey: string; tick: number }) {
 
 export function ActivityList({ cardKey, tick }: { cardKey: string; tick: number }) {
   const t = useT()
-  const [events, setEvents] = useState<SchnipselEvent[] | null>(null)
+  const [events, setEvents] = useState<QuestEvent[] | null>(null)
   const [all, setAll] = useState(false)
   useEffect(() => {
     void api.get<EventsPage>(`/events?card=${cardKey}&limit=500`).then((p) => setEvents(p.events.filter((e) => !e.type.startsWith('comment.')).reverse()))
@@ -666,8 +666,8 @@ export function ActivityList({ cardKey, tick }: { cardKey: string; tick: number 
 }
 
 /** Runs of the same thing by the same hand (ticking five checklist items) show as one line. */
-function group(events: SchnipselEvent[]): { e: SchnipselEvent; n: number }[] {
-  const out: { e: SchnipselEvent; n: number }[] = []
+function group(events: QuestEvent[]): { e: QuestEvent; n: number }[] {
+  const out: { e: QuestEvent; n: number }[] = []
   for (const e of events) {
     const prev = out.at(-1)
     if (
@@ -687,7 +687,7 @@ function group(events: SchnipselEvent[]): { e: SchnipselEvent; n: number }[] {
   return out
 }
 
-export function EventList({ events, onOpen }: { events: SchnipselEvent[]; onOpen?: (key: string) => void }) {
+export function EventList({ events, onOpen }: { events: QuestEvent[]; onOpen?: (key: string) => void }) {
   const { me } = useApp()
   return (
     <ol className="relative space-y-3 before:absolute before:top-2 before:bottom-2 before:left-[10px] before:w-px before:bg-[var(--border)]">
@@ -713,7 +713,7 @@ export function EventList({ events, onOpen }: { events: SchnipselEvent[]; onOpen
 }
 
 /** "moved SN-4 from To do to Done", with the key as a chip; with `onOpen` the text opens the card. */
-export function EventText({ e, onOpen }: { e: SchnipselEvent; onOpen?: (key: string) => void }) {
+export function EventText({ e, onOpen }: { e: QuestEvent; onOpen?: (key: string) => void }) {
   const { before, key, after } = describeParts(e)
   const open = onOpen && e.cardKey ? () => onOpen(e.cardKey!) : undefined
   return (

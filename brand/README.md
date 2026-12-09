@@ -1,11 +1,11 @@
-# schnipsel brand
+# QUEST brand
 
 - `icon.svg`: the app icon (three fanned paper snippets on wusel's tile).
   PNGs at 16 to 1024 px and `favicon.ico` (16, 32, 48) are rendered from it.
 - `wordmark.svg` uses `currentColor` for the letters; `wordmark-dark.svg` and
-  `wordmark-light.svg` have the text colour baked in. The i-dot is an amber
-  snippet in all three. Letters are Geist at weight 650, tracking -0.045em,
-  converted to outlines, so no font is needed.
+  `wordmark-light.svg` have the text colour baked in. An amber snippet, tilted
+  like a tag, follows the T in all three. Letters are Geist at weight 650,
+  tracking -0.045em, converted to outlines, so no font is needed.
 
 Colours (neutrals follow wusel, muted raised for AA):
 

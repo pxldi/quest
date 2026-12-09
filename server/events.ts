@@ -1,13 +1,13 @@
 import { EventEmitter } from 'node:events'
 import type pg from 'pg'
-import type { EventPayload, EventsPage, Notification, NotificationsPage, SchnipselEvent } from '../shared/api.ts'
+import type { EventPayload, EventsPage, Notification, NotificationsPage, QuestEvent } from '../shared/api.ts'
 import { toPerson, type Auth, type UserRow } from './auth.ts'
 import type { Db } from './db.ts'
 
 /** An event plus the internal project id, which the live socket uses to check membership. */
 export interface Published {
   projectId: number
-  event: SchnipselEvent
+  event: QuestEvent
 }
 
 /** In-process fan-out of committed events. One server process serves every client. */
@@ -31,7 +31,7 @@ export async function emit(
   auth: Auth,
   target: EventTarget,
   payload: EventPayload,
-): Promise<SchnipselEvent> {
+): Promise<QuestEvent> {
   await tx.query('select pg_advisory_xact_lock(7243002)')
   const { type, ...data } = payload
   const { rows } = await tx.query<{ id: number; at: Date }>(
@@ -47,7 +47,7 @@ export async function emit(
     boardId: target.boardId ?? null,
     cardKey: target.cardKey ?? null,
     ...payload,
-  } as SchnipselEvent
+  } as QuestEvent
   // Followers of the card hear about it, except about what they did themselves in the browser.
   if (target.cardKey) {
     const number = Number(target.cardKey.split('-')[1])
@@ -93,7 +93,7 @@ function toEvent(r: EventRow): Published {
       cardKey: r.card_key,
       type: r.type,
       ...r.data,
-    } as SchnipselEvent,
+    } as QuestEvent,
   }
 }
 

@@ -169,7 +169,7 @@ describe('OIDC login hardening', () => {
     idp = await startFakeOidc()
     srv = await startServer({
       dev: false,
-      oidc: { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, allowedGroup: 'schnipsel' },
+      oidc: { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, allowedGroup: 'quest' },
     })
   })
   after(async () => {
@@ -180,7 +180,7 @@ describe('OIDC login hardening', () => {
   async function login(returnTo: string): Promise<Response> {
     const start = await fetch(`${srv.base}/auth/login?return=${encodeURIComponent(returnTo)}`, { redirect: 'manual' })
     assert.equal(start.status, 302)
-    const loginCookie = start.headers.getSetCookie().find((c) => c.includes('schnipsel_login='))!.split(';')[0]
+    const loginCookie = start.headers.getSetCookie().find((c) => c.includes('quest_login='))!.split(';')[0]
     const atIdp = await fetch(start.headers.get('location')!, { redirect: 'manual' })
     const callback = new URL(atIdp.headers.get('location')!)
     return fetch(`${srv.base}${callback.pathname}${callback.search}`, { redirect: 'manual', headers: { cookie: loginCookie } })
@@ -275,8 +275,8 @@ describe('response headers', () => {
 
   test('over https the cookies carry the __Host- prefix', async () => {
     const res = await fetch(`${srv.base}/auth/dev-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'alice' }) })
-    const set = res.headers.getSetCookie().find((c) => c.includes('schnipsel_session='))!
-    assert.match(set, /^__Host-schnipsel_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/)
+    const set = res.headers.getSetCookie().find((c) => c.includes('quest_session='))!
+    assert.match(set, /^__Host-quest_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/)
     const me = await fetch(`${srv.base}/api/v1/me`, { headers: { cookie: set.split(';')[0] } })
     assert.equal(me.status, 200)
   })

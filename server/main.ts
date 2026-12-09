@@ -21,7 +21,7 @@ const applied = await migrate(app.db)
 if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`)
 
 app.server.listen(config.port, () => {
-  console.log(`schnipsel on :${config.port} (${config.publicUrl})${config.dev ? ', development' : ''}`)
+  console.log(`QUEST on :${config.port} (${config.publicUrl})${config.dev ? ', development' : ''}`)
 })
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

@@ -29,9 +29,9 @@ export async function startFakeOidc(): Promise<FakeOidc> {
   const codes = new Map<string, { challenge: string; nonce: string; redirect: string; user: FakeUser }>()
   const state: FakeOidc = {
     issuer: '',
-    clientId: 'schnipsel',
+    clientId: 'quest',
     clientSecret: 'fake-secret',
-    user: { sub: 'u-1', preferred_username: 'alice', name: 'Alice', email: 'alice@example.test', groups: ['schnipsel'] },
+    user: { sub: 'u-1', preferred_username: 'alice', name: 'Alice', email: 'alice@example.test', groups: ['quest'] },
     requests: [],
     close: async () => {},
   }

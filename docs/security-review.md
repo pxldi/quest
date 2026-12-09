@@ -157,12 +157,12 @@ link that a person has to click. Pasted and dropped images were attachments alre
 
 ### 9. The consent page asks about a name the app chose itself (Medium)
 
-Registration is open, and the consent page said "Allow {client_name} to use schnipsel?". The
+Registration is open, and the consent page said "Allow {client_name} to use QUEST?". The
 redirect origin stood below in small type.
 
 Scenario: someone registers a client named `claude.ai` with the redirect URI
 `https://evil.example/cb` and sends a person the authorize link. The page asks "Allow claude.ai to
-use schnipsel?". One click hands `evil.example` a code and, with it, the person's whole account.
+use QUEST?". One click hands `evil.example` a code and, with it, the person's whole account.
 
 Fix: the request now carries `displayName`, which for an https app is the host its code goes to,
 and the page asks about that. The registered name appears below as the app's own claim ("It calls
@@ -176,8 +176,8 @@ is an app on this computer and to approve only what the person started.
   remembers the token before the last rotation. If that one is used again more than a minute after
   it was replaced, the connection is deleted for both sides. Inside the minute it is treated as the
   app repeating a request whose answer was lost.
-- **11. Cookie prefix.** Over https the cookies are now `__Host-schnipsel_session` and
-  `__Host-schnipsel_login`. A browser accepts a `__Host-` cookie only from the exact host, so a page
+- **11. Cookie prefix.** Over https the cookies are now `__Host-quest_session` and
+  `__Host-quest_login`. A browser accepts a `__Host-` cookie only from the exact host, so a page
   on a sibling subdomain cannot set a session or a login state of its choosing here.
 - **12. By-id 404s.** `PATCH /comments/7` on someone else's comment answered "No project SECRET".
   Comments, attachments, checklists, checklist items and columns of other projects now answer

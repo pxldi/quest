@@ -4,7 +4,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { CursorAt, CursorDrag, CursorMessage, LiveClientMessage, LiveMessage, Me, Notification, SchnipselEvent } from '../shared/api.ts'
+import type { CursorAt, CursorDrag, CursorMessage, LiveClientMessage, LiveMessage, Me, Notification, QuestEvent } from '../shared/api.ts'
 import { authenticate, credentialValid, toPerson, type Credential } from './auth.ts'
 import { lastEventId, listEvents, type Published } from './events.ts'
 import type { Deps } from './routes.ts'
@@ -74,7 +74,7 @@ export function liveServer(deps: Deps) {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
     }
     const deliver = (p: Published) => {
-      const e: SchnipselEvent = p.event
+      const e: QuestEvent = p.event
       if (e.type === 'member.added' && e.person.id === userId) projects.add(p.projectId)
       if (e.type === 'project.created' && e.actor.id === userId) projects.add(p.projectId)
       if (!projects.has(p.projectId)) return

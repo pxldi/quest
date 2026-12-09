@@ -258,7 +258,7 @@ export function IconButton({ label, onClick, children, active, keys }: { label: 
   )
 }
 
-/** Primary action: amber fill with dark ink (brand sheet "+ New snippet"). */
+/** Primary action: amber fill with dark ink (the "+ New card" button). */
 export function PrimaryButton({ children, onClick, disabled, type = 'button', className = '' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; type?: 'button' | 'submit'; className?: string }) {
   return (
     <button

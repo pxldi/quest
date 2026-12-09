@@ -24,7 +24,7 @@ describe('cards: attachments, checklists, trash, notifications', () => {
   let board: BoardSnapshot
 
   before(async () => {
-    dataDir = await mkdtemp(join(tmpdir(), 'schnipsel-test-'))
+    dataDir = await mkdtemp(join(tmpdir(), 'quest-test-'))
     srv = await startServer({ dataDir })
     aliceCookie = await devLogin(srv.base, 'alice')
     alice = client(srv.base, { cookie: aliceCookie })

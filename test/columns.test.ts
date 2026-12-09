@@ -2,7 +2,7 @@
 // "Move left" and "Move right" menu items send it.
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
-import type { BoardSnapshot, EventsPage, SchnipselEvent } from '../shared/api.ts'
+import type { BoardSnapshot, EventsPage, QuestEvent } from '../shared/api.ts'
 import { client, devLogin, startServer, type Client, type TestServer } from './helpers.ts'
 
 describe('list order', () => {
@@ -29,8 +29,8 @@ describe('list order', () => {
 
   const order = async () => ((await me.get(`/boards/${boardId}`)) as BoardSnapshot).columns.map((c) => [c.name, c.position])
   const id = async (name: string) => ((await me.get(`/boards/${boardId}`)) as BoardSnapshot).columns.find((c) => c.name === name)!.id
-  const events = async (): Promise<SchnipselEvent[]> => {
-    const all: SchnipselEvent[] = []
+  const events = async (): Promise<QuestEvent[]> => {
+    const all: QuestEvent[] = []
     let since = 0
     for (;;) {
       const page: EventsPage = await me.get(`/events?project=LO&since=${since}`)
@@ -74,7 +74,7 @@ describe('list order', () => {
   test('a move emits column.updated with the new position, and keeps name and status', async () => {
     const done = await id('Done')
     await me.patch(`/columns/${done}`, { position: 0 })
-    const e = (await events()).filter((x) => x.type === 'column.updated').at(-1) as Extract<SchnipselEvent, { type: 'column.updated' }>
+    const e = (await events()).filter((x) => x.type === 'column.updated').at(-1) as Extract<QuestEvent, { type: 'column.updated' }>
     assert.equal(e.column.id, done)
     assert.equal(e.column.position, 0)
     assert.deepEqual([e.column.name, e.column.status], ['Done', 'done'])
