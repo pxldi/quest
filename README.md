@@ -135,9 +135,8 @@ days after that login. The server logs one warning per old cookie name it sees. 
 cookie belongs to one host name, so if the deployment moves to a new host name, everyone logs in
 again there.
 
-For development, the database user and database in `docker-compose.yml` are now `quest` and
-`quest_test`. A volume made before the rename still has the old ones: remove it with
-`docker compose down -v` and run `npm run dev:db` again.
+The development database in `docker-compose.yml` and CI keeps the user and database names
+`schnipsel` and `schnipsel_test`, so a local volume made before the rename keeps working.
 
 ## API
 
@@ -308,7 +307,7 @@ identity provider; it does not exist in any other mode.
 npm test
 ```
 
-The tests use the `quest_test` database that `npm run dev:db` creates, and a fake OIDC
+The tests use the `schnipsel_test` database that `npm run dev:db` creates, and a fake OIDC
 issuer. `npm run typecheck` checks the types.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/); release notes are
