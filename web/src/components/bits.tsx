@@ -1,4 +1,4 @@
-// Small shared visuals: status icons (from wusel's board), avatars, priority, progress, tooltips.
+// Small shared visuals: status icons (from LARP's board), avatars, priority, progress, tooltips.
 import { Bot, ChevronsUp, Equal, SignalHigh, SignalLow } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
@@ -239,7 +239,7 @@ export function Tip({ label, keys, children, side = 'bottom' }: { label: string;
   )
 }
 
-/** Quiet square icon button, as in wusel's headers. */
+/** Quiet square icon button, as in LARP's headers. */
 export function IconButton({ label, onClick, children, active, keys }: { label: string; onClick?: () => void; children: ReactNode; active?: boolean; keys?: string[] }) {
   return (
     <Tip label={label} keys={keys}>

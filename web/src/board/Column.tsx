@@ -1,4 +1,4 @@
-// A board column, as in wusel: status dot, name, count, then a quiet droppable well.
+// A board column, as in LARP: status dot, name, count, then a quiet droppable well.
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'

@@ -1,4 +1,4 @@
-// A small form in a dialog, in the look of wusel's rename dialog.
+// A small form in a dialog, in the look of LARP's rename dialog.
 import { useEffect, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { errorText } from '@/lib/api'

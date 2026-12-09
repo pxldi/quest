@@ -2,7 +2,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* wusel's tokens. QUEST changes the accent (amber, with dark ink on it), the muted grey
+/* LARP's tokens. QUEST changes the accent (amber, with dark ink on it), the muted grey
    (raised for AA contrast), and adds clay as a second colour and blue for agents and links. */
 :root {
   --bg: #f6f6f7;

@@ -1,7 +1,7 @@
 # QUEST brand
 
-- `icon.svg`: the app icon, "Waypoint". An amber map pin with wusel's face stands at
-  the end of a dotted clay trail, on wusel's tile. PNGs at 16 to 1024 px and
+- `icon.svg`: the app icon, "Waypoint". An amber map pin with a face stands at the
+  end of a dotted clay trail, on the same dark tile as LARP's icon. PNGs at 16 to 1024 px and
   `favicon.ico` (16, 32, 48) are rendered from it with `rsvg-convert`.
 - `wordmark.svg` uses `currentColor` for UEST and `#e9b02c` for the Q;
   `wordmark-dark.svg` and `wordmark-light.svg` have both colours baked in. The Q is
@@ -11,7 +11,7 @@
   needed. The letters fill about 90% of the viewBox height, so a CSS height of
   13 px gives caps of about 12 px.
 
-Colours (neutrals follow wusel, muted raised for AA):
+Colours (neutrals follow LARP, muted raised for AA):
 
 | Token | Dark | Light |
 | --- | --- | --- |
@@ -28,4 +28,4 @@ Colours (neutrals follow wusel, muted raised for AA):
 | clay (secondary) | `#e08a65` | `#c2603f` |
 | blue (agents, links) | `#7f9ff5` | `#3f5fc4` |
 
-Type: Geist and Geist Mono, as in wusel.
+Type: Geist and Geist Mono, as in LARP.

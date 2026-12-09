@@ -64,9 +64,9 @@ one in the settings. Light and dark themes follow the system the same way.
 
 ![The board in the light theme](docs/screenshots/light.png)
 
-## wusel
+## LARP
 
-[wusel](https://github.com/pxldi/wusel) is a desktop app that runs Claude Code sessions next to
+[LARP](https://github.com/pxldi/larp) is a desktop app that runs agent sessions next to
 a board. It reads QUEST boards over the API and stays current over the WebSocket. Starting
 a session from a card links the session and its branch to that card, so the board shows where
 an agent is working.
