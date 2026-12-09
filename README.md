@@ -312,3 +312,7 @@ issuer. `npm run typecheck` checks the types.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/); release notes are
 generated from them with git-cliff when a `v*` tag is pushed.
+
+## License
+
+QUEST is licensed under the [GNU Affero General Public License v3.0](LICENSE).
