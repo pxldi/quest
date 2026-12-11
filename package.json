@@ -1,6 +1,6 @@
 {
   "name": "quest",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "description": "QUEST, the Quick Unified Everyday Story Tracker: a small kanban board for people and agents",
