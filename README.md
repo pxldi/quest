@@ -39,9 +39,9 @@ and which agent did it. It runs as one container next to Postgres.
 
 ## Agents
 
-- **An MCP server is built in.** `POST /mcp` gives an agent nine tools to find, read, create,
-  move, comment on and link cards. Claude Code connects with a personal token, claude.ai and
-  other MCP clients through OAuth.
+- **An MCP server is built in.** `POST /mcp` gives an agent ten tools to find, read, create,
+  move, comment on and link cards, and to attach files. Claude Code connects with a personal
+  token, claude.ai and other MCP clients through OAuth.
 - **QUEST is its own OAuth 2.1 server.** Apps register themselves, the person approves
   them on a consent page, and Settings → Connected apps lists and disconnects them.
 - **Personal tokens work for scripts.** Create one under Settings → Tokens and send it as a
@@ -111,7 +111,7 @@ provider must put that claim into the ID token or the userinfo response.
 Run it behind a reverse proxy that terminates TLS. The server sets its own security headers
 (content security policy, no framing, HSTS when `PUBLIC_URL` is https) and bounds what anonymous
 requests can store, but it does not count requests per client: it cannot see the client's address
-behind a proxy. Put a rate limit on `/auth/`, `/oauth/` and `/mcp` at the proxy.
+behind a proxy. Put a rate limit on `/auth/`, `/oauth/`, `/mcp` and `/uploads/` at the proxy.
 `docs/security-review.md` lists what was reviewed and what a deployment has to provide.
 
 ## Renamed from schnipsel
@@ -173,6 +173,7 @@ HTTP, stateless, JSON responses). Its tools:
 | `comment` | Comments on a card |
 | `link` | Links a branch, PR, agent session or URL to a card |
 | `checklist` | Adds checklist items and ticks or unticks them |
+| `attach` | Attaches files: an upload link and a curl command, or one small file as base64 |
 
 Each tool calls the same handlers as the REST API with the caller's identity, so a tool sees only
 the projects the person is a member of. Results are short text that names cards by key.
@@ -181,6 +182,26 @@ the projects the person is a member of. Results are short text that names cards 
 accepts the session cookie. Without a token it answers 401 with
 `WWW-Authenticate: Bearer resource_metadata="<url>/.well-known/oauth-protected-resource/mcp"`, which
 is how an MCP client such as claude.ai finds the OAuth server and starts the login.
+
+### Attachments
+
+An agent with a shell attaches files without sending their bytes through the model and without a
+personal token. `attach` with the card key and the local paths returns a link
+`${PUBLIC_URL}/uploads/<card key>/snu_...` and the command to run:
+
+```bash
+curl -sS --fail-with-body -F 'file=@"/path/before.png"' -F 'file=@"/path/after.png"' 'https://kanban.example.com/uploads/SN-12/snu_...'
+```
+
+The link works once, for 10 minutes, for up to 20 files and 25 MB in all. It is bound to the card
+and to the connection or personal token that asked for it: disconnecting the app, revoking the
+token or leaving the project ends it. The files are stored as on `POST /cards/:key/attachments`,
+recorded under the person with the connection's name. The answer is JSON with the attachments and
+a markdown line for each, such as `![before.png](/api/v1/attachments/41/content)`, which shows the
+image in a comment or a description. Without a shell, `attach` takes one file of at most 1 MB as
+base64 in `content`. `card` lists a card's attachments with the same markdown.
+
+The link is on `PUBLIC_URL`, so the agent's machine must reach that host on `/uploads/`.
 
 Claude Code with a personal token:
 

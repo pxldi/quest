@@ -115,7 +115,7 @@ export async function readRaw(req: IncomingMessage, max: number): Promise<Buffer
 }
 
 /** Reads a JSON body. Writes must send application/json, which also keeps cross-site forms out. */
-export async function readJson(req: IncomingMessage): Promise<unknown> {
+export async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
   const type = req.headers['content-type'] ?? ''
   if (!type.toLowerCase().startsWith('application/json')) {
     throw badRequest('Send the body as application/json')
@@ -124,7 +124,7 @@ export async function readJson(req: IncomingMessage): Promise<unknown> {
   let size = 0
   for await (const chunk of req) {
     size += (chunk as Buffer).length
-    if (size > MAX_BODY) throw badRequest('Body too large')
+    if (size > max) throw badRequest('Body too large')
     chunks.push(chunk as Buffer)
   }
   const text = Buffer.concat(chunks).toString('utf8')
