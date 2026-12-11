@@ -8,6 +8,7 @@ import {
   LINK_KINDS,
   PRIORITIES,
   STATUS_IDS,
+  type Attachment,
   type BoardSnapshot,
   type Card,
   type CardDetail,
@@ -22,9 +23,14 @@ import { authenticate, type Auth } from './auth.ts'
 import { baseUrlFor } from './config.ts'
 import { HttpError, readJson, type Reply, type Router } from './http.ts'
 import { CORS } from './oauth.ts'
-import type { Ctx, Deps } from './routes.ts'
+import { addAttachments, type Ctx, type Deps } from './routes.ts'
+import { createUploadLink, formatBytes, LINK_MINUTES, markdownFor, MAX_FILES } from './uploads.ts'
 
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+/** A file `attach` takes inline as base64. Larger files go through an upload link. */
+export const INLINE_MAX = 1024 * 1024
+/** Room for an inline file in base64 (4/3 of its size) and the JSON-RPC around it. */
+const MAX_MCP_BODY = 2 * 1024 * 1024
 const VERSION = process.env.npm_package_version ?? '0.1.0'
 
 const INSTRUCTIONS = `QUEST is a kanban board. Cards have keys like SN-12 (project key, number). Projects hold boards,
@@ -64,7 +70,7 @@ export async function handleMcp(deps: Deps, api: Router<Ctx>, req: IncomingMessa
   }
   let payload: unknown
   try {
-    payload = await readJson(req)
+    payload = await readJson(req, MAX_MCP_BODY)
   } catch (err) {
     return { status: 400, headers: { ...CORS }, body: rpcError(null, -32700, (err as Error).message) }
   }
@@ -194,6 +200,19 @@ function cardLine(c: Card): string {
   if (c.archived) bits.push('archived')
   if (c.trashed) bits.push('trashed')
   return bits.join(' · ')
+}
+
+/** `#12 shot.png (image/png, 34 KB, 800×600): ![shot.png](/api/v1/attachments/12/content)` */
+function attachmentLine(a: Attachment): string {
+  const bits = [a.contentType, formatBytes(a.size)]
+  if (a.width && a.height) bits.push(`${a.width}×${a.height}`)
+  return `#${a.id} ${a.name} (${bits.join(', ')}): ${markdownFor(a)}`
+}
+
+/** Shell-quotes a curl form field that reads a file. curl's own quotes keep `;` and `,` in a path. */
+function fileField(path: string): string {
+  const field = `file=@"${path.replace(/[\\"]/g, '\\$&')}"`
+  return `'${field.replace(/'/g, `'\\''`)}'`
 }
 
 function checklistText(l: Checklist): string {
@@ -353,7 +372,7 @@ export const TOOLS: Tool[] = [
       if (c.links.length) {
         out.push('', 'Links:', ...c.links.map((l) => `  ${l.kind}: ${l.ref}${l.url && l.url !== l.ref ? ` (${l.url})` : ''}${l.title ? ` "${l.title}"` : ''}`))
       }
-      if (c.attachments.length) out.push('', `Attachments: ${c.attachments.map((x) => x.name).join(', ')}`)
+      if (c.attachments.length) out.push('', 'Attachments:', ...c.attachments.map((x) => `  ${attachmentLine(x)}`))
       if (comments.length) {
         const shown = comments.slice(-10)
         out.push('', `Comments (${comments.length}${comments.length > shown.length ? `, latest ${shown.length}` : ''}):`)
@@ -485,7 +504,8 @@ export const TOOLS: Tool[] = [
   {
     name: 'comment',
     title: 'Comment on a card',
-    description: 'Adds a markdown comment to a card.',
+    description:
+      'Adds a markdown comment to a card. To show an attachment of the card in it, write ![name](/api/v1/attachments/<id>/content) for an image or [name](/api/v1/attachments/<id>/content) for another file; `card` and `attach` give these lines.',
     inputSchema: { type: 'object', properties: { key: keyProp, body: { type: 'string', description: 'Markdown' } }, required: ['key', 'body'] },
     annotations: WRITE,
     async run(api, a) {
@@ -579,6 +599,52 @@ export const TOOLS: Tool[] = [
       const final = (await api.call<CardDetail>('GET', `/cards/${enc(key)}`)).checklists
       if (!final.length) return `${card.key} has no checklists.`
       return `${card.key}\n${final.map(checklistText).join('\n')}`
+    },
+  },
+  {
+    name: 'attach',
+    title: 'Attach files',
+    description:
+      `Attaches files to a card. With a shell, give the local paths in files: you get a single-use upload link (${LINK_MINUTES} minutes, up to 25 MB and ${MAX_FILES} files in all) and the curl command that sends them. Run it; its answer lists the new attachments with markdown to show them. Without a shell, send one small file (at most ${formatBytes(INLINE_MAX)}) as base64 in content, with its name. Images (PNG, JPEG, GIF, WebP) show inline; the first one becomes the cover of a card without one.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: keyProp,
+        files: { type: 'array', items: { type: 'string' }, description: 'Absolute local paths of the files to upload with curl, used to write the command (the command quotes them, so ~ is not expanded)' },
+        content: { type: 'string', description: `The file's bytes as base64, at most ${formatBytes(INLINE_MAX)}. Leave out to get an upload link.` },
+        name: { type: 'string', description: 'File name for content, e.g. shot.png' },
+        type: { type: 'string', description: 'MIME type for content; images are recognised from the bytes' },
+      },
+      required: ['key'],
+    },
+    annotations: WRITE,
+    async run(api, a) {
+      const key = argKey(a)
+      const content = argStr(a, 'content')
+      if (content !== undefined) {
+        const tooBig = `content is larger than ${formatBytes(INLINE_MAX)}. Leave content out to get an upload link and send the file with curl.`
+        const b64 = content.replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '')
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64) || b64.length % 4 === 1) throw new ToolError('content must be base64')
+        if (Math.floor((b64.length * 3) / 4) > INLINE_MAX + 2) throw new ToolError(tooBig)
+        const bytes = Buffer.from(b64, 'base64')
+        if (bytes.length > INLINE_MAX) throw new ToolError(tooBig)
+        const [att] = await addAttachments(api.ctx, api.auth, key, [{ name: argStr(a, 'name'), type: argStr(a, 'type'), bytes }])
+        return `Attached to ${att.cardKey}:\n${attachmentLine(att)}`
+      }
+      const paths = argList(a, 'files')?.map(String) ?? []
+      if (paths.length > MAX_FILES) throw new ToolError(`At most ${MAX_FILES} files per upload link; ask for a second link for the rest`)
+      const link = await createUploadLink(api.ctx, key)
+      const fields = (paths.length ? paths : ['<path>']).map((p) => `-F ${fileField(p)}`)
+      const command = `curl -sS --fail-with-body ${fields.join(' ')} '${link.url}'`
+      return [
+        `Upload link for ${key}, single use, until ${link.expiresAt.slice(0, 16).replace('T', ' ')} UTC, at most ${formatBytes(link.maxBytes)} and ${link.maxFiles} files in all:`,
+        link.url,
+        '',
+        paths.length ? 'Run:' : 'Run, with one -F per file:',
+        command,
+        '',
+        'The answer is JSON with the new attachments and a markdown line for each, to paste into a comment or the description.',
+      ].join('\n')
     },
   },
 ]

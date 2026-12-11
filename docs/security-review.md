@@ -294,7 +294,8 @@ Decision: rate-limit `/auth/`, `/oauth/` and `/mcp` at the reverse proxy, which 
 ## What a deployment has to provide
 
 - TLS at a reverse proxy, and `PUBLIC_URL` (and `MCP_PUBLIC_URL`) set to the https URLs.
-- A request rate limit on `/auth/`, `/oauth/` and `/mcp` at that proxy (finding 18).
+- A request rate limit on `/auth/`, `/oauth/`, `/mcp` and `/uploads/` at that proxy (finding 18;
+  `/uploads/` came later with the upload links of the MCP tool `attach`).
 - On the `MCP_PUBLIC_URL` host, routes for `/mcp`, `/.well-known/` and `/oauth/` only.
 - `OIDC_ALLOWED_GROUP` set, unless the identity provider itself admits only the right people.
 - `NODE_ENV=production`, which the image sets.

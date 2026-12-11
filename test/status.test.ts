@@ -43,7 +43,8 @@ describe('migration 005 on a database that 0.2.0 wrote', () => {
 
       const db = createPool(TEST_DB)
       try {
-        assert.deepEqual(await migrate(db), ['005_column_status.sql'])
+        // Later migrations run after it on such a database too.
+        assert.equal((await migrate(db))[0], '005_column_status.sql')
         assert.deepEqual(await migrate(db), [], 'a second start applies nothing')
       } finally {
         await db.end()

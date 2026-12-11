@@ -20,6 +20,17 @@ info:
       `NODE_ENV=development`; 404 otherwise.
     - `GET /auth/info`: `{ "oidc": bool, "devLogin": bool }`, which login the UI offers. No auth.
     - `GET /healthz`: 200 `{ "ok": true }` when the database answers. No auth.
+    - `POST /uploads/{key}/{secret}`: an upload link from the MCP tool `attach`. The secret in the
+      path is the credential; no cookie or token. Send the files as multipart form fields
+      (`curl -F file=@a.png -F file=@b.png <url>`), or one file as a raw body with `?name=` as on
+      `POST /cards/{key}/attachments`. A link works once, for 10 minutes, for up to 20 files and
+      25 MB in all, and only while its connection or personal token is valid and its person is a
+      member of the card's project. The files are stored as on `POST /cards/{key}/attachments`,
+      with `via` set to the connection's name. 201
+      `{ "attachments": Attachment[], "markdown": "![a.png](/api/v1/attachments/41/content)\n..." }`;
+      400 for no file, an empty file or too many bytes (the link stays unused); 404 for an unknown
+      secret, another card, a revoked connection or token, or a person who left the project; 409
+      when the link was used; 403 when it expired.
 
     **Token hand-off for desktop clients.** Open
     `${PUBLIC_URL}/connect?name=<token name>&redirect_uri=http://127.0.0.1:<port>/<path>&state=<random>`
@@ -42,7 +53,8 @@ info:
 
     **MCP.** `POST /mcp` is a Model Context Protocol server (Streamable HTTP, stateless, JSON
     responses). It takes an OAuth access token or a personal token, never the session cookie, and
-    answers 401 with `WWW-Authenticate: Bearer resource_metadata="..."` without one.
+    answers 401 with `WWW-Authenticate: Bearer resource_metadata="..."` without one. Its tool
+    `attach` hands out the upload links above, or takes one file of at most 1 MB as base64.
 
     **Live updates.** `GET /live` upgrades to a WebSocket (see the path for the protocol).
 servers:

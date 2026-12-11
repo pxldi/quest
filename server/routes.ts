@@ -8,6 +8,7 @@ import {
   STATUS_IDS,
   STATUSES,
   statusOf,
+  type Attachment,
   type ColumnStatus,
   type BoardSnapshot,
   type Card,
@@ -172,6 +173,67 @@ async function cardOf(tx: Q, auth: Auth, cardId: number | undefined, missing: st
   const card = cardId === undefined ? undefined : (await cardRows(tx, 'c.id = $1', [cardId]))[0]
   if (!card || !(await isMember(tx, auth.user.id, card.project_id))) throw notFound(missing)
   return card
+}
+
+/** A file to attach, with its name and type as the client declared them. */
+export interface Upload {
+  name: string | null | undefined
+  type: string | null | undefined
+  bytes: Buffer
+}
+
+/**
+ * Attaches files to a card, for every way a file comes in: the REST upload, an upload link and the
+ * MCP tool. `claim` runs first in the same transaction, so a single-use link is spent only when the
+ * files are stored.
+ */
+export async function addAttachments(
+  { db, bus, config }: Deps,
+  auth: Auth,
+  cardRef: string,
+  uploads: Upload[],
+  claim?: (tx: Q) => Promise<void>,
+): Promise<Attachment[]> {
+  const files = uploads.map((u) => {
+    if (!u.bytes.length) throw badRequest(uploads.length > 1 && u.name ? `The file ${u.name} is empty` : 'The file is empty')
+    const name = (u.name ?? '').trim().slice(0, 255) || 'file'
+    let type = String(u.type || 'application/octet-stream').split(';')[0].trim().toLowerCase()
+    // The bytes decide whether it is an image, never the declared type alone.
+    const sniffed = sniffImage(u.bytes)
+    if (IMAGE_TYPES.includes(type) && sniffed !== type) type = sniffed ?? 'application/octet-stream'
+    else if (sniffed && !IMAGE_TYPES.includes(type)) type = sniffed
+    if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type)) type = 'application/octet-stream'
+    const size = IMAGE_TYPES.includes(type) ? imageSize(u.bytes) : null
+    return { name, type, size, bytes: u.bytes, key: '' }
+  })
+  try {
+    for (const f of files) f.key = await storeFile(config.dataDir, f.bytes)
+    return await withTx(db, async (tx, after) => {
+      await claim?.(tx)
+      const card = await cardByKey(tx, auth.user.id, cardRef, { lock: true })
+      const cardKey = `${card.project_key}-${card.number}`
+      let cover = card.cover_attachment_id
+      const out: Attachment[] = []
+      for (const f of files) {
+        const row = (await tx.query<AttachmentRow>(
+          `insert into attachments (card_id, name, content_type, size, storage_key, width, height, created_by, via)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
+          [card.id, f.name, f.type, f.bytes.length, f.key, f.size?.width ?? null, f.size?.height ?? null, auth.user.id, auth.via],
+        )).rows[0]
+        if (!cover && IMAGE_TYPES.includes(f.type)) {
+          await tx.query('update cards set cover_attachment_id = $2, updated_at = now() where id = $1', [card.id, row.id])
+          cover = row.id
+        }
+        const attachment = toAttachment(row, cardKey, new Map([[auth.user.id, toPerson(auth.user)]]))
+        await emit(tx, after, bus, auth, { projectId: card.project_id, projectKey: card.project_key, boardId: card.board_id, cardKey }, { type: 'attachment.added', attachment })
+        out.push(attachment)
+      }
+      return out
+    })
+  } catch (err) {
+    for (const f of files) if (f.key) await removeFile(config.dataDir, f.key)
+    throw err
+  }
 }
 
 export function apiRoutes(): Router<Ctx> {
@@ -791,41 +853,15 @@ export function apiRoutes(): Router<Ctx> {
 
   // --- attachments ----------------------------------------------------------------------------
 
-  r.post('/cards/:key/attachments', async (req, { db, bus, auth, config }) => {
+  r.post('/cards/:key/attachments', async (req, ctx) => {
     // A cookie write is guarded by its JSON content type; an upload is not JSON, so it must show
     // where it comes from.
-    if (auth.kind === 'session' && !req.raw.headers.origin) throw forbidden('Uploads with the session cookie need an Origin header')
-    const name = (req.url.searchParams.get('name') ?? '').trim().slice(0, 255) || 'file'
-    let type = String(req.raw.headers['content-type'] ?? 'application/octet-stream').split(';')[0].trim().toLowerCase()
+    if (ctx.auth.kind === 'session' && !req.raw.headers.origin) throw forbidden('Uploads with the session cookie need an Origin header')
     const bytes = await readRaw(req.raw, MAX_UPLOAD)
-    if (!bytes.length) throw badRequest('The file is empty')
-    // The bytes decide whether it is an image, never the declared type alone.
-    const sniffed = sniffImage(bytes)
-    if (IMAGE_TYPES.includes(type) && sniffed !== type) type = sniffed ?? 'application/octet-stream'
-    else if (sniffed && !IMAGE_TYPES.includes(type)) type = sniffed
-    if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type)) type = 'application/octet-stream'
-    const size = IMAGE_TYPES.includes(type) ? imageSize(bytes) : null
-    const key = await storeFile(config.dataDir, bytes)
-    try {
-      return await withTx(db, async (tx, after) => {
-        const card = await cardByKey(tx, auth.user.id, req.params.key, { lock: true })
-        const cardKey = `${card.project_key}-${card.number}`
-        const row = (await tx.query<AttachmentRow>(
-          `insert into attachments (card_id, name, content_type, size, storage_key, width, height, created_by, via)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
-          [card.id, name, type, bytes.length, key, size?.width ?? null, size?.height ?? null, auth.user.id, auth.via],
-        )).rows[0]
-        if (!card.cover_attachment_id && IMAGE_TYPES.includes(type)) {
-          await tx.query('update cards set cover_attachment_id = $2, updated_at = now() where id = $1', [card.id, row.id])
-        }
-        const attachment = toAttachment(row, cardKey, new Map([[auth.user.id, toPerson(auth.user)]]))
-        await emit(tx, after, bus, auth, { projectId: card.project_id, projectKey: card.project_key, boardId: card.board_id, cardKey }, { type: 'attachment.added', attachment })
-        return { status: 201, body: attachment }
-      })
-    } catch (err) {
-      await removeFile(config.dataDir, key)
-      throw err
-    }
+    const [attachment] = await addAttachments(ctx, ctx.auth, req.params.key, [
+      { name: req.url.searchParams.get('name'), type: req.raw.headers['content-type'], bytes },
+    ])
+    return { status: 201, body: attachment }
   })
 
   async function attachmentFor(tx: Q, auth: Auth, id: number): Promise<{ row: AttachmentRow; card: CardRow }> {

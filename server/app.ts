@@ -10,6 +10,7 @@ import { handleMcp } from './mcp.ts'
 import { handleOAuth } from './oauth.ts'
 import { apiRoutes, type Deps } from './routes.ts'
 import { serveStatic } from './static.ts'
+import { handleUpload, UPLOAD_PREFIX } from './uploads.ts'
 
 export interface App {
   server: Server
@@ -101,6 +102,8 @@ export function createApp(config: Config, db: Db = createPool(config.databaseUrl
       if (url.pathname === API_BASE || url.pathname.startsWith(`${API_BASE}/`)) return send(res, await handleApi(req, url))
       if (url.pathname.startsWith('/auth/')) return send(res, await handleAuth(req, url))
       if (url.pathname === '/mcp' || url.pathname === '/mcp/') return send(res, await handleMcp(deps, api, req))
+      // The secret in the path is the credential, so these never reach requireAuth.
+      if (url.pathname.startsWith(UPLOAD_PREFIX)) return send(res, await handleUpload(deps, req, url))
       if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/')) {
         const reply = await handleOAuth(db, config, req, url)
         if (reply) return send(res, reply)
